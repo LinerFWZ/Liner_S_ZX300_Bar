@@ -1,0 +1,19 @@
+# Device stock binary backups & temp workspace (DO NOT COMMIT)
+backup/
+work_tmp/
+*.pulled
+*.patched
+*.tmp
+
+# Firmware unpacking artifacts
+*.bin
+*.UPG
+*.ext4
+extracted_qml*/
+qml_report*.txt
+sub_icons.txt
+
+# Local Android Platform-Tools binaries
+adb.exe
+AdbWinApi.dll
+AdbWinUsbApi.dll
