@@ -31,12 +31,12 @@ jobs:
           $utf8Bom   = New-Object System.Text.UTF8Encoding($true,  $true)
 
           Write-Host "=== 1. Checking repository purity ===" -ForegroundColor Cyan
-          foreach ($dirName in @("backup", "work_tmp")) {
+          foreach ($dirName in @("backup", "work_tmp", "screenshots")) {
               if (Test-Path (Join-Path $repoRoot $dirName)) {
-                  throw "Forbidden directory committed in repository: $dirName"
+                  throw "Forbidden runtime directory committed in repository: $dirName"
               }
           }
-          $forbiddenRegex = '\.(bin|upg|ext4|pulled|patched|tmp|dll)$|^adb\.exe$'
+          $forbiddenRegex = '\.(bin|upg|ext4|pulled|patched|tmp|raw|meta|pan|dll)$|^adb\.exe$'
           $badFiles = @(Get-ChildItem -Path $repoRoot -Recurse -File -Force | Where-Object {
               $_.FullName -notmatch '[\\/]\.git[\\/]' -and $_.Name -imatch $forbiddenRegex
           })
@@ -44,13 +44,15 @@ jobs:
               $relBad = ($badFiles | ForEach-Object { $_.FullName.Substring($repoRoot.Length + 1) }) -join ", "
               throw "Forbidden binary or temporary files detected: $relBad"
           }
-          Write-Host "  [OK] No Sony binaries, device backups, or ADB executables found." -ForegroundColor Green
+          Write-Host "  [OK] No Sony binaries, device backups, screenshots, or ADB executables found." -ForegroundColor Green
 
           Write-Host "`n=== 2. Validating UTF-8 encoding & BOM headers ===" -ForegroundColor Cyan
           $fileRules = @(
               @{ Path = "patch_topbar_modA.ps1";      Bom = "require"; Crlf = $true  },
+              @{ Path = "capture_screenshot.ps1";     Bom = "require"; Crlf = $true  },
               @{ Path = "1_Apply_TopBar_ModA.bat";    Bom = "forbid";  Crlf = $true  },
               @{ Path = "2_Restore_Stock_TopBar.bat"; Bom = "forbid";  Crlf = $true  },
+              @{ Path = "3_Capture_Screenshot.bat";   Bom = "forbid";  Crlf = $true  },
               @{ Path = "Zx300TopBarPatcher.cs";      Bom = "forbid";  Crlf = $false },
               @{ Path = "qml/HeaderArea.qml";         Bom = "forbid";  Crlf = $false },
               @{ Path = "qml/VolumeArea.qml";         Bom = "forbid";  Crlf = $false },
@@ -61,72 +63,58 @@ jobs:
 
           foreach ($rule in $fileRules) {
               $full = Join-Path $repoRoot ($rule.Path -replace '/', '\')
-              if (-not (Test-Path $full)) {
-                  throw "Required file missing: $($rule.Path)"
-              }
+              if (-not (Test-Path $full)) { throw "Required file missing: $($rule.Path)" }
               $bytes = [System.IO.File]::ReadAllBytes($full)
-              if ($bytes.Length -eq 0) {
-                  throw "Required file is empty: $($rule.Path)"
-              }
+              if ($bytes.Length -eq 0) { throw "Required file is empty: $($rule.Path)" }
               $hasBom = ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF)
               $offset = if ($hasBom) { 3 } else { 0 }
               try {
                   [void]$utf8NoBom.GetString($bytes, $offset, $bytes.Length - $offset)
               } catch {
-                  throw "Invalid UTF-8 byte sequence in $($rule.Path) (check that it was not saved as GBK/ANSI)."
+                  throw "Invalid UTF-8 byte sequence in $($rule.Path)."
               }
-
               if ($rule.Bom -eq "require" -and -not $hasBom) {
                   throw "$($rule.Path) must be UTF-8 with BOM (0xEF 0xBB 0xBF) for Windows PowerShell 5.1 compatibility."
               }
               if ($rule.Bom -eq "forbid" -and $hasBom) {
-                  throw "$($rule.Path) must be UTF-8 without BOM (unexpected BOM header found)."
+                  throw "$($rule.Path) must be UTF-8 without BOM."
               }
               $bomDesc = if ($hasBom) { "UTF-8 with BOM" } else { "UTF-8 (no BOM)" }
               Write-Host ("  [OK] {0,-28} {1}" -f $rule.Path, $bomDesc) -ForegroundColor Green
           }
 
-          Write-Host "`n=== 3. Verifying PowerShell 5.1 AST, C# compiler & QML slot limits ===" -ForegroundColor Cyan
-          $tokens = $null
-          $parseErrors = $null
-          $ps1Path = Join-Path $repoRoot "patch_topbar_modA.ps1"
-          [void][System.Management.Automation.Language.Parser]::ParseFile($ps1Path, [ref]$tokens, [ref]$parseErrors)
-          if ($parseErrors -and $parseErrors.Count -gt 0) {
-              $errMsg = ($parseErrors | ForEach-Object { $_.ToString() }) -join "`n"
-              throw "PowerShell 5.1 syntax parse error in patch_topbar_modA.ps1:`n$errMsg"
-          }
-          Write-Host "  [OK] patch_topbar_modA.ps1 passed Windows PowerShell 5.1 AST check." -ForegroundColor Green
-
-          $csCode = [System.IO.File]::ReadAllText((Join-Path $repoRoot "Zx300TopBarPatcher.cs"), [System.Text.Encoding]::UTF8)
-          Add-Type -TypeDefinition $csCode
-
-          $slotChecks = @(
-              @{ Name = "HeaderArea.qml"; Cap = [Zx300TopBarPatcher]::CAP_HEADER;  Zlib = $true  },
-              @{ Name = "VolumeArea.qml"; Cap = [Zx300TopBarPatcher]::CAP_VOLAREA; Zlib = $true  },
-              @{ Name = "StatusBar.qml";  Cap = [Zx300TopBarPatcher]::CAP_STATUS;  Zlib = $false }
-          )
-          foreach ($sc in $slotChecks) {
-              $qFull = Join-Path $repoRoot ("qml\" + $sc.Name)
-              $qText = [System.IO.File]::ReadAllText($qFull, [System.Text.Encoding]::UTF8)
-              if ($qText.Length -gt 0 -and [int]$qText[0] -eq 0xFEFF) { $qText = $qText.Substring(1) }
-              $qNorm = $qText.Replace("`r`n", "`n").Replace("`r", "`n").Trim() + "`n"
-              $rawBytes = $utf8NoBom.GetBytes($qNorm)
-              if ($sc.Zlib) {
-                  $payload = [Zx300TopBarPatcher]::QCompress($rawBytes)
-                  $verified = [Zx300TopBarPatcher]::QUncompressVerify($payload)
-                  if ($utf8NoBom.GetString($verified) -ne $qNorm) {
-                      throw "Zlib round-trip check failed for $($sc.Name)"
-                  }
-                  $tagType = "ZLIB"
-              } else {
-                  $payload = $rawBytes
-                  $tagType = "RAW "
+          Write-Host "`n=== 3. Verifying PowerShell 5.1 AST, C# compiler, dual-style QML slots & BGRA decoder ===" -ForegroundColor Cyan
+          foreach ($psName in @("patch_topbar_modA.ps1", "capture_screenshot.ps1")) {
+              $tokens = $null; $parseErrors = $null
+              $psPath = Join-Path $repoRoot $psName
+              [void][System.Management.Automation.Language.Parser]::ParseFile($psPath, [ref]$tokens, [ref]$parseErrors)
+              if ($parseErrors -and $parseErrors.Count -gt 0) {
+                  $errMsg = ($parseErrors | ForEach-Object { $_.ToString() }) -join "`n"
+                  throw "PowerShell 5.1 syntax parse error in ${psName}:`n$errMsg"
               }
-              if ($payload.Length -gt $sc.Cap) {
-                  throw "$($sc.Name) ($tagType) payload ($($payload.Length)B) exceeds slot capacity ($($sc.Cap)B)!"
-              }
-              Write-Host ("  [OK] {0,-16} ({1}): {2,4} / {3,4} Bytes" -f $sc.Name, $tagType, $payload.Length, $sc.Cap) -ForegroundColor Green
+              Write-Host "  [OK] $psName passed Windows PowerShell 5.1 AST check." -ForegroundColor Green
           }
+
+          $csSrc = [System.IO.File]::ReadAllText((Join-Path $repoRoot "Zx300TopBarPatcher.cs"), [System.Text.Encoding]::UTF8)
+          Add-Type -TypeDefinition $csSrc
+
+          $qH = [System.IO.File]::ReadAllText((Join-Path $repoRoot "qml\HeaderArea.qml"), [System.Text.Encoding]::UTF8)
+          $qV = [System.IO.File]::ReadAllText((Join-Path $repoRoot "qml\VolumeArea.qml"), [System.Text.Encoding]::UTF8)
+          $qS = [System.IO.File]::ReadAllText((Join-Path $repoRoot "qml\StatusBar.qml"),  [System.Text.Encoding]::UTF8)
+
+          Write-Host "  [Style 1: Clean 28px]" -ForegroundColor Magenta
+          Write-Host ([Zx300TopBarPatcher]::VerifySlotsOnly($qH, $qV, $qS, $false, $false)) -ForegroundColor Green
+          Write-Host "  [Style 2: Keep VolBar 38px]" -ForegroundColor Magenta
+          Write-Host ([Zx300TopBarPatcher]::VerifySlotsOnly($qH, $qV, $qS, $true, $false)) -ForegroundColor Green
+
+          $dummyFb = New-Object byte[] (480 * 800 * 4)
+          $dummyFb[0] = 50; $dummyFb[1] = 200; $dummyFb[2] = 255; $dummyFb[3] = 0
+          $off = [Zx300TopBarPatcher]::FindActiveFrameOffset($dummyFb, 480, 800, 32, 1920, 0)
+          $dec = [Zx300TopBarPatcher]::DecodeFrameToBgra($dummyFb, $off, 480, 800, 32, 1920, $false)
+          if ($off -ne 0 -or $dec[0] -ne 50 -or $dec[1] -ne 200 -or $dec[2] -ne 255 -or $dec[3] -ne 255) {
+              throw "Framebuffer 32bpp native BGRA self-test failed!"
+          }
+          Write-Host "  [OK] Framebuffer 32bpp native BGRA decoder self-test passed." -ForegroundColor Green
 
           Write-Host "`n=== 4. Packaging clean Release ZIP ===" -ForegroundColor Cyan
           $rawVer    = if ($env:REF_TYPE -eq "tag" -and $env:REF_NAME) { $env:REF_NAME } else { "test-build" }
@@ -153,7 +141,7 @@ jobs:
 
           $imgDir = Join-Path $repoRoot "images"
           if (Test-Path $imgDir) {
-              $imgFiles = @(Get-ChildItem -Path $imgDir -Recurse -File | Where-Object { $_.Name -imatch '\.(png|jpe?g|webp|gif)$' })
+              $imgFiles = @(Get-ChildItem -Path $imgDir -Recurse -File | Where-Object { $_.Name -imatch '\.(png|jpe?g|webp|gif|svg)$' })
               foreach ($img in $imgFiles) {
                   $relImg = $img.FullName.Substring($repoRoot.Length + 1)
                   $dstImg = Join-Path $stageDir $relImg
