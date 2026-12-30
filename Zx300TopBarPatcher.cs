@@ -9,6 +9,9 @@ public static class Zx300TopBarPatcher {
     public const int OFF_VOLAREA = 0x5FEFD6; public const int CAP_VOLAREA = 2204;
     public const int OFF_STATUS  = 0x5E7B36; public const int CAP_STATUS  = 2444;
 
+    private const string STYLE_MARKER_OFF = "readonly property bool showBar:false";
+    private const string STYLE_MARKER_ON  = "readonly property bool showBar:true";
+
     public static string Sha256Hex(byte[] data) {
         using (SHA256 sha = SHA256.Create()) {
             return BitConverter.ToString(sha.ComputeHash(data)).Replace("-", "").ToLowerInvariant();
@@ -86,6 +89,44 @@ public static class Zx300TopBarPatcher {
                ReadBE32(app, OFF_STATUS)  == CAP_STATUS;
     }
 
+    public static string ApplyStyleFlag(string qmlTemplate, bool showVolBar) {
+        if (qmlTemplate.IndexOf(STYLE_MARKER_OFF, StringComparison.Ordinal) < 0)
+            throw new Exception("Missing showBar marker in QML template.");
+        return showVolBar ? qmlTemplate.Replace(STYLE_MARKER_OFF, STYLE_MARKER_ON) : qmlTemplate;
+    }
+
+    public static string VerifySlotsOnly(string qmlHeader, string qmlVolArea, string qmlStatus, bool showVolBar, bool isZh) {
+        UTF8Encoding utf8Strict = new UTF8Encoding(false, true);
+        string hStyled = ApplyStyleFlag(qmlHeader, showVolBar);
+        string vStyled = ApplyStyleFlag(qmlVolArea, showVolBar);
+
+        byte[] rawHeader  = utf8Strict.GetBytes(hStyled.Replace("\r\n", "\n").Trim() + "\n");
+        byte[] rawVolArea = utf8Strict.GetBytes(vStyled.Replace("\r\n", "\n").Trim() + "\n");
+        byte[] rawStatus  = utf8Strict.GetBytes(qmlStatus.Replace("\r\n", "\n").Trim() + "\n");
+
+        byte[] zHeader  = QCompress(rawHeader);
+        byte[] zVolArea = QCompress(rawVolArea);
+
+        if (utf8Strict.GetString(QUncompressVerify(zHeader)) != utf8Strict.GetString(rawHeader))
+            throw new Exception(isZh ? "HeaderArea Zlib \u91CD\u538B\u7F29\u6821\u9A8C\u5931\u8D25" : "HeaderArea zlib round-trip check failed");
+        if (utf8Strict.GetString(QUncompressVerify(zVolArea)) != utf8Strict.GetString(rawVolArea))
+            throw new Exception(isZh ? "VolumeArea Zlib \u91CD\u538B\u7F29\u6821\u9A8C\u5931\u8D25" : "VolumeArea zlib round-trip check failed");
+
+        if (zHeader.Length > CAP_HEADER)
+            throw new Exception(string.Format("HeaderArea ({0}B) > {1}B", zHeader.Length, CAP_HEADER));
+        if (zVolArea.Length > CAP_VOLAREA)
+            throw new Exception(string.Format("VolumeArea ({0}B) > {1}B", zVolArea.Length, CAP_VOLAREA));
+        if (rawStatus.Length > CAP_STATUS)
+            throw new Exception(string.Format("StatusBar ({0}B) > {1}B", rawStatus.Length, CAP_STATUS));
+
+        string unit = isZh ? "\u5B57\u8282" : "Bytes";
+        StringBuilder rep = new StringBuilder();
+        rep.AppendLine(string.Format("  [OK] {0,-20} @0x{1:X6}: {2,4} / {3,4} {4}", "HeaderArea (ZLIB)", OFF_HEADER,  zHeader.Length,   CAP_HEADER,  unit));
+        rep.AppendLine(string.Format("  [OK] {0,-20} @0x{1:X6}: {2,4} / {3,4} {4}", "VolumeArea (ZLIB)", OFF_VOLAREA, zVolArea.Length,  CAP_VOLAREA, unit));
+        rep.Append(string.Format(    "  [OK] {0,-20} @0x{1:X6}: {2,4} / {3,4} {4}", "StatusBar  (RAW)",  OFF_STATUS,  rawStatus.Length, CAP_STATUS,  unit));
+        return rep.ToString();
+    }
+
     private static void WriteSlot(byte[] app, int off, int cap, byte[] payload, string label, bool isZh, StringBuilder report) {
         if (payload.Length > cap) {
             string fmt = isZh
@@ -101,6 +142,10 @@ public static class Zx300TopBarPatcher {
     }
 
     public static string PatchBinary(string inPath, string outPath, string qmlHeader, string qmlVolArea, string qmlStatus, bool isZh) {
+        return PatchBinary(inPath, outPath, qmlHeader, qmlVolArea, qmlStatus, false, isZh);
+    }
+
+    public static string PatchBinary(string inPath, string outPath, string qmlHeader, string qmlVolArea, string qmlStatus, bool showVolBar, bool isZh) {
         byte[] app = File.ReadAllBytes(inPath);
         if (!IsStockUnpatched(app)) {
             string msg = isZh
@@ -109,9 +154,12 @@ public static class Zx300TopBarPatcher {
             throw new Exception(msg + inPath);
         }
 
+        string hStyled = ApplyStyleFlag(qmlHeader, showVolBar);
+        string vStyled = ApplyStyleFlag(qmlVolArea, showVolBar);
+
         UTF8Encoding utf8Strict = new UTF8Encoding(false, true);
-        byte[] rawHeader  = utf8Strict.GetBytes(qmlHeader.Replace("\r\n", "\n").Trim() + "\n");
-        byte[] rawVolArea = utf8Strict.GetBytes(qmlVolArea.Replace("\r\n", "\n").Trim() + "\n");
+        byte[] rawHeader  = utf8Strict.GetBytes(hStyled.Replace("\r\n", "\n").Trim() + "\n");
+        byte[] rawVolArea = utf8Strict.GetBytes(vStyled.Replace("\r\n", "\n").Trim() + "\n");
         byte[] rawStatus  = utf8Strict.GetBytes(qmlStatus.Replace("\r\n", "\n").Trim() + "\n");
 
         byte[] zHeader  = QCompress(rawHeader);
@@ -131,5 +179,72 @@ public static class Zx300TopBarPatcher {
         string shaLabel = isZh ? "  \u4FEE\u8865\u540E SHA-256: {0}" : "  Patched SHA-256: {0}";
         rep.AppendFormat(shaLabel, Sha256Hex(app));
         return rep.ToString();
+    }
+
+    private static bool FrameHasPixels(byte[] raw, int offset, int width, int height, int stride, int pel, int bpp) {
+        for (int y = 0; y < height; y += 2) {
+            int row = offset + y * stride;
+            for (int x = 0; x < width; x += 4) {
+                int si = row + x * pel;
+                if (bpp == 16) {
+                    if (raw[si] != 0 || raw[si + 1] != 0) return true;
+                } else {
+                    if (raw[si] != 0 || raw[si + 1] != 0 || raw[si + 2] != 0) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    public static int FindActiveFrameOffset(byte[] raw, int width, int height, int bpp, int stride, int panY) {
+        if (raw == null || width <= 0 || height <= 0) return -1;
+        int pel = Math.Max(2, bpp / 8);
+        if (stride <= 0) stride = width * pel;
+        int frameBytes = stride * height;
+        if (raw.Length < frameBytes) return -1;
+
+        int panOff = panY * stride;
+        if (panOff >= 0 && (panOff + frameBytes) <= raw.Length) {
+            if (FrameHasPixels(raw, panOff, width, height, stride, pel, bpp)) return panOff;
+        }
+        int pages = raw.Length / frameBytes;
+        for (int p = 0; p < pages; p++) {
+            int off = p * frameBytes;
+            if (FrameHasPixels(raw, off, width, height, stride, pel, bpp)) return off;
+        }
+        return -1;
+    }
+
+    public static byte[] DecodeFrameToBgra(byte[] raw, int offset, int width, int height, int bpp, int stride, bool swapRB) {
+        int pel = Math.Max(2, bpp / 8);
+        if (stride <= 0) stride = width * pel;
+        byte[] bgra = new byte[width * height * 4];
+        for (int y = 0; y < height; y++) {
+            int sRow = offset + y * stride;
+            int dRow = y * width * 4;
+            for (int x = 0; x < width; x++) {
+                int si = sRow + x * pel;
+                int di = dRow + x * 4;
+                byte r, g, b;
+                if (bpp == 16) {
+                    int v = raw[si] | (raw[si + 1] << 8);
+                    r = (byte)(((v >> 11) & 0x1F) * 255 / 31);
+                    g = (byte)(((v >> 5)  & 0x3F) * 255 / 63);
+                    b = (byte)((v & 0x1F) * 255 / 31);
+                    if (swapRB) { byte t = r; r = b; b = t; }
+                } else {
+                    byte c0 = raw[si];
+                    byte c1 = raw[si + 1];
+                    byte c2 = raw[si + 2];
+                    if (swapRB) { r = c0; g = c1; b = c2; }
+                    else        { b = c0; g = c1; r = c2; }
+                }
+                bgra[di]     = b;
+                bgra[di + 1] = g;
+                bgra[di + 2] = r;
+                bgra[di + 3] = 255;
+            }
+        }
+        return bgra;
     }
 }

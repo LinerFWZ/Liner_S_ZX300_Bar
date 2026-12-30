@@ -21,7 +21,13 @@ var it=rep.itemAt(i)
 if(!it)continue
 var w=it.ew
 t+=w
-if(!it.vis&&w>bW){bW=w;bI=i}
+if(it.qn===0&&w>bW){bW=w;bI=i}
+}
+if(bI<0){
+for(var j=0;j<n;++j){
+var m=rep.itemAt(j)
+if(m&&!m.vis&&m.ew>bW){bW=m.ew;bI=j}
+}
 }
 spIdx=bI
 var d=bI>=0?(480-t):0

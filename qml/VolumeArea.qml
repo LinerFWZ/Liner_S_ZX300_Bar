@@ -2,10 +2,12 @@ import QtQuick 2.0
 import "qrc:/parts"
 Loader {
  id: volumeAreaLoader
+ readonly property bool showBar:false
+ readonly property int rowY: showBar ? 10 : 0
  width: 480
- height: 28
+ height: 28 + rowY
  property int volume
- property int maxVolume
+ property int maxVolume: 120
  property bool useVolumeArea
  property string outputType
  property string outputTypeText
@@ -42,11 +44,23 @@ Loader {
   id: volumeArea
   Item {
    width: 480
-   height: 28
+   height: volumeAreaLoader.height
+   VolumeBar {
+    id: volumeBar
+    anchors.top: parent.top
+    anchors.left: parent.left
+    anchors.right: parent.right
+    visible: volumeAreaLoader.showBar
+    maxValue: volumeAreaLoader.maxVolume
+    currentValue: volumeAreaLoader.volume
+    visibleAvlsMark: volumeAreaLoader.visibleAvlsMark
+    avlsVolumeMax: volumeAreaLoader.avlsVolumeMax
+    isAvlsOn: volumeAreaLoader.isAvlsOn
+   }
    Item {
     id: mid
-    anchors.top: parent.top
-    anchors.bottom: parent.bottom
+    y: volumeAreaLoader.rowY
+    height: 28
     anchors.left: parent.left
     anchors.leftMargin: volumeAreaLoader.lPad
     anchors.right: parent.right
@@ -77,7 +91,7 @@ Loader {
      Image {
       id: avlsMark
       anchors.verticalCenter: parent.verticalCenter
-      visible: visibleAvlsMark && !isVolPopupOpen
+      visible: !volumeBar.visible && visibleAvlsMark && !isVolPopupOpen
       source: "qrc:/assets/images/stat_notify_avls_on.png"
      }
      Item {
@@ -133,40 +147,44 @@ Loader {
      text: soundQualityText
      color: isHighResolution ? viewstyle.textcolor.Y1 : viewstyle.textcolor.L1
     }
-    ClickArea {
+   }
+   ClickArea {
+    anchors.fill: parent
+    enabled: volumeAreaLoader.isEnableVolumeBarMouseArea
+    onClicked: volumeAreaLoader.volumeBarClicked()
+    Rectangle {
      anchors.fill: parent
-     enabled: volumeAreaLoader.isEnableVolumeBarMouseArea
-     onClicked: volumeAreaLoader.volumeBarClicked()
-     Rectangle {
-      anchors.fill: parent
-      visible: parent.pressedButton
-      opacity: 0.2
-      color: "#ffffff"
-     }
+     visible: parent.pressedButton
+     opacity: 0.2
+     color: "#ffffff"
     }
    }
    StateGroup {
     states: [
      State {
       when: isVolPopupOpen == true
+      PropertyChanges { target: volumeBar; visible: false }
       PropertyChanges { target: volumeIcon; visible: false }
       PropertyChanges { target: volumeValueText; visible: false }
       PropertyChanges { target: volumeChange; visible: false }
      },
      State {
       when: volumeDisplayType == "Numeric"
+      PropertyChanges { target: volumeBar; visible: volumeAreaLoader.showBar }
       PropertyChanges { target: volumeIcon; visible: true }
       PropertyChanges { target: volumeValueText; visible: true; text: ("000" + volume).slice(-3) }
       PropertyChanges { target: volumeChange; visible: false }
      },
      State {
       when: volumeDisplayType == "PlusMinus"
+      PropertyChanges { target: volumeBar; visible: false }
       PropertyChanges { target: volumeIcon; visible: visibleVolumeChange }
       PropertyChanges { target: volumeValueText; visible: false }
       PropertyChanges { target: volumeChange; visible: visibleVolumeChange }
      },
      State {
       when: volumeDisplayType == "Fixed"
+      PropertyChanges { target: volumeBar; visible: false }
       PropertyChanges { target: volumeIcon; visible: false }
       PropertyChanges { target: volumeValueText; visible: false }
       PropertyChanges { target: volumeChange; visible: false }
@@ -176,7 +194,7 @@ Loader {
    StateGroup {
     states: [
      State {
-      when: outputType == "HeadPhone" || outputType == "LineOut"
+      when: outputType == "HeadPhone" || outputType == "LineOut" || outputType == "DAC"
       PropertyChanges { target: soundQuality; visible: true }
       PropertyChanges { target: outputTypeLabel; visible: false }
      },
@@ -189,11 +207,6 @@ Loader {
       when: outputType == "USB Audio"
       PropertyChanges { target: soundQuality; visible: true }
       PropertyChanges { target: outputTypeLabel; visible: true; source: "qrc:/assets/images/ic_volumebar_output_usb_audio.png" }
-     },
-     State {
-      when: outputType == "DAC"
-      PropertyChanges { target: soundQuality; visible: false }
-      PropertyChanges { target: outputTypeLabel; visible: false }
      }
     ]
    }

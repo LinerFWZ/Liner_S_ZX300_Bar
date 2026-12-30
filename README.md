@@ -1,4 +1,5 @@
 # Liner_S_ZX300_Bar
+![Comparison](images/compare.png)
 
 [English](#english) | [简体中文](#简体中文)
 
@@ -6,64 +7,78 @@
 
 ## English
 
-A Python-free, one-click single-row top bar layout mod for **Sony NW-ZX300 / NW-ZX300A** running **Walkman One** custom firmware.
+A Python-free, one-click single-row top bar mod and lossless framebuffer screenshot toolkit for **Sony NW-ZX300 / NW-ZX300A** running **Walkman One** custom firmware.
 
-On Walkman One, the ported two-tier top bar (`54px` `VolumeArea` + compressed `12px` `StatusBar`) hides the native battery icon on the main playback screen and causes the `Direct` switch in the swipe-up sound drawer to overlap the top bar edge. **Liner_S_ZX300_Bar** merges the audio format info (`FLAC 192.0 kHz / 24 bit`, Hi-Res gold / standard white), `BALANCED` indicator, volume display, and Sony's native battery icon into a clean `28px` single-row top bar while removing the thin top-edge volume slider.
+On Walkman One, the ported two-tier top bar (`54px` `VolumeArea` + compressed `12px` `StatusBar`) pushes status icons onto a clipped second row, hiding the native battery icon on the main playback screen and causing the `Direct` switch in the swipe-up sound drawer to overlap the top bar edge. **Liner_S_ZX300_Bar** rearranges the audio format label (`FLAC 192.0 kHz / 24 bit`, Hi-Res gold / standard white), `BALANCED` badge, volume display, and Sony's native `28px` battery icon onto a single non-wrapping row-with two selectable styles and a built-in lossless `480x800` screenshot tool.
+
+### Features
+
+- **Dual Top Bar Styles** (switchable anytime without restoring first):
+  - **Style 1 - Clean (`28px`, Default)**: Hides the top-edge thin volume slider; merges playback status, sample rate, `BALANCED`, volume, and battery icon into a native `28px` single row.
+  - **Style 2 - Keep Top Volume Bar (`38px`)**: Preserves the `8px` segmented volume slider along the very top edge while keeping all icons, sample rate, volume, and battery aligned on a single non-wrapping `28px` row underneath.
+- **Lossless Framebuffer Screenshot Tool (`3_Capture_Screenshot.bat`)**: Automatically detects your Walkman's serial number via `adb devices`, locates the active virtual framebuffer page from `/dev/graphics/fb0` (`32bpp BGRA`), and exports a pixel-accurate `480x800` PNG to `screenshots\`.
+- **Zero External Runtime Dependencies**: Uses built-in Windows PowerShell 5.1 & .NET C# compilation (English by default; automatically switches to Simplified Chinese on `zh*` Windows systems).
 
 ### Requirements
 
-- **Device**: Sony `NW-ZX300` or `NW-ZX300A`
-- **Firmware**: **Walkman One** (internal version `3.02`) + **[Wampy](https://github.com/unknown321/wampy)** (used to enable root ADB)
-- **Host OS**: Windows 10 / 11 (uses built-in PowerShell & .NET; no Python required)
-- **ADB**: Android `platform-tools` (`adb.exe` in system `PATH`, or copy `adb.exe`, `AdbWinApi.dll`, and `AdbWinUsbApi.dll` into this folder)
+- **Device**: Sony `NW-ZX300` or `NW-ZX300A` running **Walkman One** (`3.02`)
+  - *Note*: Walkman One enables root `adbd` out of the box-**Wampy is NOT required**. 
+- **Host OS**: Windows 10 / 11
+- **ADB & Driver**:
+  - Android `platform-tools` (`adb.exe` in system `PATH`, or copy `adb.exe`, `AdbWinApi.dll`, and `AdbWinUsbApi.dll` into this toolkit folder).
 
-### How to Apply
+### Usage
 
-1. Boot your Walkman normally and wait until library database scanning finishes.
-2. Slide the physical **`HOLD`** switch **UP** to open Wampy, go to **`Misc`**, enable **`ADB`**, and connect the player to your PC via USB.
-3. Double-click **`1_Apply_TopBar_ModA.bat`**.
-   - The script automatically backs up all stock `HgrmMediaPlayerApp` ELF variants on your device into `backup\`, patches the embedded QML slots in place, verifies SHA-256 checksums, and reboots the player.
-4. After rebooting, disable **`ADB`** in Wampy `Misc` to save battery, and slide `HOLD` back down.
-
-### How to Restore
-
-1. Enable **`ADB`** in Wampy (`HOLD` UP -> `Misc` -> `ADB`) and connect to your PC.
-2. Double-click **`2_Restore_Stock_TopBar.bat`** to restore your original backups from `backup\` and reboot.
+1. **Apply / Switch Top Bar Style**:
+   - Connect your Walkman via USB and tap **"Turn Off USB Mass Storage"** on the player screen.
+   - Double-click **`1_Apply_TopBar_ModA.bat`** and enter **`1`** (Clean `28px`) or **`2`** (Keep Top Volume Bar `38px`).
+   - All stock `HgrmMediaPlayerApp` ELF variants are automatically backed up into `backup\` on first run, patched in place, verified via SHA-256, and applied with an automatic reboot.
+2. **Restore Stock Walkman One Top Bar**:
+   - Exit USB Mass Storage and double-click **`2_Restore_Stock_TopBar.bat`** to restore your original backups from `backup\`.
+3. **Capture Lossless `480x800` Screenshot**:
+   - Wake up the Walkman screen on the view you want to capture (with USB Mass Storage turned off) and double-click **`3_Capture_Screenshot.bat`**. Screenshots are saved to `screenshots\`.
 
 ### Credits & Disclaimer
 
-- **Credits**: [MrWalkman](https://www.mrwalkman.com/) for Walkman One firmware; [unknown321](https://github.com/unknown321/wampy) for Wampy; and community research on Walkman embedded QML resource slots.
-- **Disclaimer**: This repository contains only patching scripts and custom QML layout files. No Sony proprietary binaries or firmware images are included or distributed. Modifying `/system` files carries inherent riskskeep your generated `backup\` folder safe and use at your own discretion. Not affiliated with Sony Corporation.
+- **Credits**: [MrWalkman](https://www.mrwalkman.com/) for Walkman One firmware; [unknown321](https://github.com/unknown321/wampy) for Walkman research & tooling; and community research on embedded QML resource slots.
+- **Disclaimer**: This repository distributes only patching scripts and custom QML layout files-no Sony proprietary binaries or firmware images are included. Keep your generated `backup\` folder safe and modify `/system` files at your own discretion. Not affiliated with Sony Corporation.
 
 ---
 
 ## 简体中文
 
-专为刷入 **Walkman One** 固件的 **索尼 NW-ZX300 / NW-ZX300A** 打造的单行顶栏排版补丁（纯 Windows 原生运行，无需安装 Python）。
+专为刷入 **Walkman One** 固件的 **索尼 NW-ZX300 / NW-ZX300A** 打造的双方案单行顶栏补丁与无损帧缓冲截图工具包（纯 Windows 原生运行，无需安装 Python，也无需依赖 Wampy）。
 
-Walkman One 默认移植的双层顶栏（`54px` 采样率音量区 + 被压扁至 `12px` 的状态栏）会导致主播放界面丢失右上角的原版电池图标，且从底部上滑呼出音效面板时 `Direct（直接源）` 开关会压住顶栏边缘。**Liner_S_ZX300_Bar** 隐藏了贴边的分段细音量条，将播放状态图标、采样率文字（保留 Hi-Res 金色与普通白色区分）、`BALANCED` 平衡标识、喇叭/高增益音量数字以及索尼原版电池图标合并至原生 `28px` 单行顶栏内动态避让显示。
+Walkman One 默认移植的双层顶栏（`54px` 音量区 + 被压扁至 `12px` 的第二行状态栏）会把状态与电池图标挤到下一行裁切，导致主播放界面丢失右上角原版电池图标，且上滑音效抽屉中的 `Direct（直接源）` 开关会压住顶栏边缘。**Liner_S_ZX300_Bar** 将播放状态、采样率文字（保留 Hi-Res 金色与普通白色）、`BALANCED` 平衡标识、音量数字及原版 `28px` 电池图标重新排布在同一行动态避让，并提供两种顶栏样式二选一及一键无损截图工具。
+
+### 功能特性
+
+- **双顶栏样式自由切换**（随时重刷即可基于备份直接切换，无需先还原）：
+  - **方案 1 - 简洁隐藏音量条（高 `28px`，默认）**：隐藏最顶端贴边细音量条，所有状态图标、采样率、平衡标识、音量与原版电池合并为清爽的原生 `28px` 单行顶栏。
+  - **方案 2 - 保留顶部细音量条（高 `38px`）**：保留最顶端 `8px` 分段细音量条，同时让下方所有图标、采样率、音量与原版电池并排保持在单行内，绝不换行裁切。
+- **自动识别序列号无损截图（`3_Capture_Screenshot.bat`）**：通过 `adb devices` 自动识别在线 Walkman 序列号（多设备并存时自动过滤手机锁定播放器），直接读取 `/dev/graphics/fb0` 原生 `32bpp BGRA` 活动缓冲帧，一键导出 `480x800` 点对点无损 PNG 至 `screenshots\` 目录。
+- **零外部运行依赖 & 中英自适应**：基于系统自带 Windows PowerShell 5.1 与 .NET C# 即时编译；默认英文界面，检测到中文系统自动切换简体中文提示。
 
 ### 环境与前置条件
 
-- **适用机型**：Sony `NW-ZX300` / `NW-ZX300A`
-- **固件要求**：已刷入 **Walkman One**（内部系统版本号 `3.02`）并安装 **[Wampy](https://github.com/unknown321/wampy)**（用于开启 root ADB）
-- **电脑系统**：Windows 10 / 11（直接调用系统自带 PowerShell，无需安装 Python；界面语言默认英文，检测到中文系统自动切换中文提示）
-- **ADB 工具**：若系统已配置全局 `adb` 环境变量可直接使用；否则请将 Android `platform-tools` 中的 `adb.exe`、`AdbWinApi.dll`、`AdbWinUsbApi.dll` 三个文件放入本工具目录
+- **适用机型与固件**：已刷入 **Walkman One**（内部版本号 `3.02`）的 Sony `NW-ZX300` / `NW-ZX300A`
+  - *说明*：Walkman One 固件默认已在后台启用 root `adbd`，**无需安装 Wampy**。
+- **电脑环境**：Windows 10 / 11
+- **ADB 与首次驱动绑定**：
+  - 若系统已配置全局 `adb` 环境变量可直接使用；否则将 Android `platform-tools` 中的 `adb.exe`、`AdbWinApi.dll`、`AdbWinUsbApi.dll` 放入本工具目录即可。
 
-### 刷入步骤
+### 使用步骤
 
-1. 正常开机并等待曲库扫描进度条消失。
-2. 将机身侧面 **`HOLD`** 拨杆推至上方呼出 Wampy，进入 **`Misc（杂项）`** 勾选开启 **`ADB`**，用数据线连接电脑。
-3. 双击运行 **`1_Apply_TopBar_ModA.bat`**：
-   - 脚本会自动将机内所有 `HgrmMediaPlayerApp` 主程序变体首次备份至 `backup\` 目录，原地重压缩写入 QML 顶栏槽位，完成机内 SHA-256 校验后自动重启播放器。
-4. 重启确认顶栏显示正常后，建议回到 Wampy 的 `Misc` 页关闭 **`ADB`** 以节省电量，随后将 `HOLD` 拨回下方正常听歌。
-
-### 一键无损还原
-
-1. 推上 **`HOLD`** 进入 Wampy -> `Misc` 开启 **`ADB`** 并连接电脑。
-2. 双击运行 **`2_Restore_Stock_TopBar.bat`**，脚本会将 `backup\` 中的原版文件写回校验并自动重启（同样也可随时使用 Walkman One 自带的 `StockRevert` 回退原厂）。
+1. **刷入或切换顶栏方案**：
+   - 播放器正常开机扫完曲库后连上电脑，点击屏幕底部的**「关闭 USB 大容量存储」**。
+   - 双击 **`1_Apply_TopBar_ModA.bat`**，按提示输入 **`1`**（`28px` 简洁无音量条）或 **`2`**（`38px` 保留顶部细音量条 + 图标单行不换行）。
+   - 脚本首次运行会自动将机内全部 `HgrmMediaPlayerApp` 主程序变体备份至 `backup\`，完成 QML 槽位重压缩写入与机内 SHA-256 校验后自动重启生效。
+2. **一键无损还原**：
+   - 关闭 USB 大容量存储后双击 **`2_Restore_Stock_TopBar.bat`**，即可将 `backup\` 中的原版主程序原子写回并重启恢复。
+3. **一键导出 `480x800` 无损截图**：
+   - 关闭 USB 大容量存储并**点亮播放器屏幕**停留在目标界面，双击 **`3_Capture_Screenshot.bat`**，截图将自动保存在 `screenshots\` 文件夹并弹出定位。
 
 ### 致谢与免责声明
 
-- **致谢**：感谢 [MrWalkman](https://www.mrwalkman.com/) 制作的 Walkman One 固件、[unknown321](https://github.com/unknown321/wampy) 开发的 Wampy 插件，以及社区对嵌入式 QML 资源槽位结构的研究参考。
-- **免责声明**：本仓库仅提供补丁脚本与自定义 QML 布局代码，不包含或分发任何索尼官方固件及 Walkman One 二进制文件，与索尼公司无隶属关系。修改 `/system` 分区文件存在一定风险，刷入后请妥善保留自动生成的 `backup\` 原始备份文件夹。
+- **致谢**：感谢 [MrWalkman](https://www.mrwalkman.com/) 制作的 Walkman One 固件、[unknown321](https://github.com/unknown321/wampy) 的开源研究，以及社区对嵌入式 QML 资源槽位结构的探索。
+- **免责声明**：本仓库仅提供补丁脚本、截图脚本与自定义 QML 布局代码，不包含或分发任何索尼官方固件及 Walkman One 二进制文件，与索尼公司无隶属关系。修改 `/system` 分区文件存在一定风险，刷入后请妥善保留自动生成的 `backup\` 备份文件夹。
