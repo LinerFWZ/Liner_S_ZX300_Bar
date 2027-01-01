@@ -7,7 +7,6 @@
 )
 $ErrorActionPreference = "Stop"
 $BaseDir = if ($PSScriptRoot) { $PSScriptRoot } else { $PWD.Path }
-
 $IsZh = switch ($Lang) {
     "zh" { $true }
     "en" { $false }
@@ -20,7 +19,6 @@ $IsZh = switch ($Lang) {
         }
     }
 }
-
 $I18N = @{
     en = @{
         AdbNotFound     = "adb.exe not found! Copy adb.exe, AdbWinApi.dll, and AdbWinUsbApi.dll into ({0}) or add adb to PATH, then retry."
@@ -58,7 +56,6 @@ $I18N = @{
     }
 }
 $M = if ($IsZh) { $I18N.zh } else { $I18N.en }
-
 function Find-Adb {
     $localAdb = Join-Path $BaseDir "adb.exe"
     if (Test-Path $localAdb) { return $localAdb }
@@ -66,7 +63,6 @@ function Find-Adb {
     if ($cmd) { return $cmd.Source }
     throw ($M.AdbNotFound -f $BaseDir)
 }
-
 function Invoke-Adb([string]$Adb, [string[]]$AdbArgs) {
     $prevEap = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
@@ -86,7 +82,6 @@ function Invoke-Adb([string]$Adb, [string[]]$AdbArgs) {
         Text     = (($lines -join "`n").Replace("`r", "").Trim())
     }
 }
-
 $exitCode = 0
 try {
     if (-not ("Zx300TopBarPatcher" -as [type])) {
@@ -94,7 +89,6 @@ try {
         $csSrc  = [System.IO.File]::ReadAllText($csPath, [System.Text.Encoding]::UTF8)
         Add-Type -TypeDefinition $csSrc
     }
-
     $adb = Find-Adb
     Write-Host $M.ScanningAdb -ForegroundColor Cyan
     $devRes = Invoke-Adb $adb @("devices")
@@ -103,7 +97,6 @@ try {
         if ($line -match "^(\S+)\s+device\s*$") { $onlineSerials += $Matches[1] }
     }
     if ($onlineSerials.Count -eq 0) { throw $M.NoDevice }
-
     $targetSerial = ""
     if ($Serial) {
         if ($onlineSerials -notcontains $Serial) {
@@ -135,13 +128,11 @@ try {
         }
     }
     Write-Host ($M.LockedSerial -f $targetSerial) -ForegroundColor Green
-
     $shotsDir  = Join-Path $BaseDir "screenshots"
     New-Item -ItemType Directory -Force -Path $shotsDir | Out-Null
     $rawLocal  = Join-Path $shotsDir "fb0_capture.tmp"
     $metaLocal = Join-Path $shotsDir "fb0_meta.tmp"
     Remove-Item $rawLocal, $metaLocal -Force -ErrorAction SilentlyContinue
-
     Write-Host $M.DumpingFb -ForegroundColor Cyan
     $remoteCmd = 'F=/dev/graphics/fb0; [ -e $F ] || F=/dev/fb0; ' +
                  'rm -f /dev/fb0.raw /dev/fb0.meta; ' +
@@ -149,7 +140,6 @@ try {
                  'echo BPP=$(cat /sys/class/graphics/fb0/bits_per_pixel 2>/dev/null) > /dev/fb0.meta; ' +
                  'echo STRIDE=$(cat /sys/class/graphics/fb0/stride 2>/dev/null) >> /dev/fb0.meta; ' +
                  'echo PAN=$(cat /sys/class/graphics/fb0/pan 2>/dev/null) >> /dev/fb0.meta'
-
     try {
         [void](Invoke-Adb $adb @("-s", $targetSerial, "shell", $remoteCmd))
         $pullRaw  = Invoke-Adb $adb @("-s", $targetSerial, "pull", "/dev/fb0.raw",  $rawLocal)
@@ -157,18 +147,15 @@ try {
     } finally {
         [void](Invoke-Adb $adb @("-s", $targetSerial, "shell", "rm -f /dev/fb0.raw /dev/fb0.meta"))
     }
-
     if ($pullRaw.ExitCode -ne 0 -or -not (Test-Path $rawLocal)) {
         throw ($M.PullFailed -f $pullRaw.Text)
     }
-
     try {
         $rawBytes = [System.IO.File]::ReadAllBytes($rawLocal)
         $metaText = if (Test-Path $metaLocal) { [System.IO.File]::ReadAllText($metaLocal) } else { "" }
     } finally {
         Remove-Item $rawLocal, $metaLocal -Force -ErrorAction SilentlyContinue
     }
-
     $w = 480; $h = 800
     $bpp = 32; $stride = 1920; $panY = 0
     if ($metaText -match "BPP=(\d+)" -and [int]$Matches[1] -gt 0) { $bpp = [int]$Matches[1] }
@@ -178,17 +165,12 @@ try {
         $stride = $w * [Math]::Max(2, [int]($bpp / 8))
     }
     if ($metaText -match "PAN=\d+,(\d+)") { $panY = [int]$Matches[1] }
-
-    # ZX300 / ZX300A fb0 原生即为 32bpp BGRA，默认不启用 SwapRB ($false)
     $doSwap = [bool]$SwapRB
-
     $activeOff = [Zx300TopBarPatcher]::FindActiveFrameOffset($rawBytes, $w, $h, $bpp, $stride, $panY)
     if ($activeOff -lt 0) {
         throw ($M.ScreenBlank -f $rawBytes.Length, $panY)
     }
-
     $bgra = [Zx300TopBarPatcher]::DecodeFrameToBgra($rawBytes, $activeOff, $w, $h, $bpp, $stride, $doSwap)
-
     Add-Type -AssemblyName System.Drawing
     $bmp  = New-Object System.Drawing.Bitmap($w, $h, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
     $rect = New-Object System.Drawing.Rectangle(0, 0, $w, $h)
@@ -198,11 +180,9 @@ try {
     } finally {
         $bmp.UnlockBits($bd)
     }
-
     $outPng = Join-Path $shotsDir ("zx300_" + (Get-Date -Format "yyyyMMdd_HHmmss") + ".png")
     $bmp.Save($outPng, [System.Drawing.Imaging.ImageFormat]::Png)
     $bmp.Dispose()
-
     Write-Host ($M.SavedOk -f $outPng) -ForegroundColor Green
     Write-Host ($M.SavedMeta -f $targetSerial, $bpp, $stride, $panY, $activeOff, $doSwap) -ForegroundColor Gray
     explorer.exe "/select,`"$outPng`""
