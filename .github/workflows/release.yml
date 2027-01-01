@@ -1,24 +1,19 @@
 name: Build & Publish Clean Release
-
 on:
   push:
     tags:
       - 'v*'
   workflow_dispatch:
-
 permissions:
   contents: write
-
 jobs:
   package-release:
     name: Validate Encoding & Package Clean ZIP
     runs-on: windows-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
-      - name: Validate encoding, QML slots, and build clean ZIP
+      - name: Validate encoding, QML slots, in-place upgrade logic, and build clean ZIP
         id: build
         shell: powershell
         env:
@@ -29,9 +24,8 @@ jobs:
           $repoRoot  = $PWD.Path
           $utf8NoBom = New-Object System.Text.UTF8Encoding($false, $true)
           $utf8Bom   = New-Object System.Text.UTF8Encoding($true,  $true)
-
           Write-Host "=== 1. Checking repository purity ===" -ForegroundColor Cyan
-          foreach ($dirName in @("backup", "work_tmp", "screenshots")) {
+          foreach ($dirName in @("backup", "work_tmp", "screenshots", "zx300_qml_dump")) {
               if (Test-Path (Join-Path $repoRoot $dirName)) {
                   throw "Forbidden runtime directory committed in repository: $dirName"
               }
@@ -45,7 +39,6 @@ jobs:
               throw "Forbidden binary or temporary files detected: $relBad"
           }
           Write-Host "  [OK] No Sony binaries, device backups, screenshots, or ADB executables found." -ForegroundColor Green
-
           Write-Host "`n=== 2. Validating UTF-8 encoding & BOM headers ===" -ForegroundColor Cyan
           $fileRules = @(
               @{ Path = "patch_topbar_modA.ps1";      Bom = "require"; Crlf = $true  },
@@ -57,10 +50,11 @@ jobs:
               @{ Path = "qml/HeaderArea.qml";         Bom = "forbid";  Crlf = $false },
               @{ Path = "qml/VolumeArea.qml";         Bom = "forbid";  Crlf = $false },
               @{ Path = "qml/StatusBar.qml";          Bom = "forbid";  Crlf = $false },
+              @{ Path = "qml/ScrubBar.qml";           Bom = "forbid";  Crlf = $false },
+              @{ Path = "qml/AbScrubBar.qml";         Bom = "forbid";  Crlf = $false },
               @{ Path = "README.md";                  Bom = "allow";   Crlf = $false },
               @{ Path = "LICENSE";                    Bom = "allow";   Crlf = $false }
           )
-
           foreach ($rule in $fileRules) {
               $full = Join-Path $repoRoot ($rule.Path -replace '/', '\')
               if (-not (Test-Path $full)) { throw "Required file missing: $($rule.Path)" }
@@ -82,8 +76,7 @@ jobs:
               $bomDesc = if ($hasBom) { "UTF-8 with BOM" } else { "UTF-8 (no BOM)" }
               Write-Host ("  [OK] {0,-28} {1}" -f $rule.Path, $bomDesc) -ForegroundColor Green
           }
-
-          Write-Host "`n=== 3. Verifying PowerShell 5.1 AST, C# compiler, dual-style QML slots & BGRA decoder ===" -ForegroundColor Cyan
+          Write-Host "`n=== 3. Verifying PowerShell 5.1 AST, C# compiler, QML slots, in-place upgrade & BGRA decoder ===" -ForegroundColor Cyan
           foreach ($psName in @("patch_topbar_modA.ps1", "capture_screenshot.ps1")) {
               $tokens = $null; $parseErrors = $null
               $psPath = Join-Path $repoRoot $psName
@@ -94,19 +87,17 @@ jobs:
               }
               Write-Host "  [OK] $psName passed Windows PowerShell 5.1 AST check." -ForegroundColor Green
           }
-
           $csSrc = [System.IO.File]::ReadAllText((Join-Path $repoRoot "Zx300TopBarPatcher.cs"), [System.Text.Encoding]::UTF8)
           Add-Type -TypeDefinition $csSrc
-
-          $qH = [System.IO.File]::ReadAllText((Join-Path $repoRoot "qml\HeaderArea.qml"), [System.Text.Encoding]::UTF8)
-          $qV = [System.IO.File]::ReadAllText((Join-Path $repoRoot "qml\VolumeArea.qml"), [System.Text.Encoding]::UTF8)
-          $qS = [System.IO.File]::ReadAllText((Join-Path $repoRoot "qml\StatusBar.qml"),  [System.Text.Encoding]::UTF8)
-
-          Write-Host "  [Style 1: Clean 28px]" -ForegroundColor Magenta
-          Write-Host ([Zx300TopBarPatcher]::VerifySlotsOnly($qH, $qV, $qS, $false, $false)) -ForegroundColor Green
-          Write-Host "  [Style 2: Keep VolBar 38px]" -ForegroundColor Magenta
-          Write-Host ([Zx300TopBarPatcher]::VerifySlotsOnly($qH, $qV, $qS, $true, $false)) -ForegroundColor Green
-
+          $qH  = [System.IO.File]::ReadAllText((Join-Path $repoRoot "qml\HeaderArea.qml"), [System.Text.Encoding]::UTF8)
+          $qV  = [System.IO.File]::ReadAllText((Join-Path $repoRoot "qml\VolumeArea.qml"), [System.Text.Encoding]::UTF8)
+          $qS  = [System.IO.File]::ReadAllText((Join-Path $repoRoot "qml\StatusBar.qml"),  [System.Text.Encoding]::UTF8)
+          $qSc = [System.IO.File]::ReadAllText((Join-Path $repoRoot "qml\ScrubBar.qml"),   [System.Text.Encoding]::UTF8)
+          $qAb = [System.IO.File]::ReadAllText((Join-Path $repoRoot "qml\AbScrubBar.qml"), [System.Text.Encoding]::UTF8)
+          Write-Host "  [Style 1: Clean 28px + Track Centering ON]" -ForegroundColor Magenta
+          Write-Host ([Zx300TopBarPatcher]::VerifySlotsOnly($qH, $qV, $qS, $qSc, $qAb, 1, $true, $false)) -ForegroundColor Green
+          Write-Host "  [Style 2: Keep VolBar 38px + Track Centering OFF]" -ForegroundColor Magenta
+          Write-Host ([Zx300TopBarPatcher]::VerifySlotsOnly($qH, $qV, $qS, $qSc, $qAb, 2, $false, $false)) -ForegroundColor Green
           $dummyFb = New-Object byte[] (480 * 800 * 4)
           $dummyFb[0] = 50; $dummyFb[1] = 200; $dummyFb[2] = 255; $dummyFb[3] = 0
           $off = [Zx300TopBarPatcher]::FindActiveFrameOffset($dummyFb, 480, 800, 32, 1920, 0)
@@ -115,7 +106,6 @@ jobs:
               throw "Framebuffer 32bpp native BGRA self-test failed!"
           }
           Write-Host "  [OK] Framebuffer 32bpp native BGRA decoder self-test passed." -ForegroundColor Green
-
           Write-Host "`n=== 4. Packaging clean Release ZIP ===" -ForegroundColor Cyan
           $rawVer    = if ($env:REF_TYPE -eq "tag" -and $env:REF_NAME) { $env:REF_NAME } else { "test-build" }
           $verSuffix = $rawVer -replace '[^A-Za-z0-9._-]', '_'
@@ -124,13 +114,11 @@ jobs:
           $stageDir  = Join-Path $distRoot $pkgFolder
           if (Test-Path $distRoot) { Remove-Item $distRoot -Recurse -Force }
           New-Item -ItemType Directory -Force -Path (Join-Path $stageDir "qml") | Out-Null
-
           foreach ($rule in $fileRules) {
               $srcFull = Join-Path $repoRoot ($rule.Path -replace '/', '\')
               $dstFull = Join-Path $stageDir ($rule.Path -replace '/', '\')
               $dstParent = Split-Path $dstFull -Parent
               if (-not (Test-Path $dstParent)) { New-Item -ItemType Directory -Force -Path $dstParent | Out-Null }
-
               $content = [System.IO.File]::ReadAllText($srcFull, [System.Text.Encoding]::UTF8)
               if ($content.Length -gt 0 -and [int]$content[0] -eq 0xFEFF) { $content = $content.Substring(1) }
               $lf = $content -replace "`r`n", "`n" -replace "`r", "`n"
@@ -138,7 +126,6 @@ jobs:
               $outEnc = if ($rule.Bom -eq "require") { $utf8Bom } else { $utf8NoBom }
               [System.IO.File]::WriteAllText($dstFull, $finalText, $outEnc)
           }
-
           $imgDir = Join-Path $repoRoot "images"
           if (Test-Path $imgDir) {
               $imgFiles = @(Get-ChildItem -Path $imgDir -Recurse -File | Where-Object { $_.Name -imatch '\.(png|jpe?g|webp|gif|svg)$' })
@@ -150,10 +137,8 @@ jobs:
                   Copy-Item $img.FullName $dstImg -Force
               }
           }
-
           Add-Type -AssemblyName System.IO.Compression
           Add-Type -AssemblyName System.IO.Compression.FileSystem
-
           $zipName = "${pkgFolder}_${verSuffix}.zip"
           $zipPath = Join-Path $distRoot $zipName
           $zip = [System.IO.Compression.ZipFile]::Open($zipPath, [System.IO.Compression.ZipArchiveMode]::Create)
@@ -169,32 +154,27 @@ jobs:
           } finally {
               $zip.Dispose()
           }
-
           $zipBytes = [System.IO.File]::ReadAllBytes($zipPath)
           $zipSha   = [Zx300TopBarPatcher]::Sha256Hex($zipBytes)
           Write-Host "`n  [OK] Built $zipName ($($zipBytes.Length) Bytes)" -ForegroundColor Green
           Write-Host "  SHA-256: $zipSha" -ForegroundColor Green
-
           $outLines = @(
               "zip_name=$zipName",
               "zip_path=$zipPath",
               "zip_sha256=$zipSha"
           ) -join "`n"
           [System.IO.File]::AppendAllText($env:GITHUB_OUTPUT, $outLines + "`n", $utf8NoBom)
-
           $summary = @(
               ('### Release Package Summary (`{0}`)' -f $verSuffix),
               ('- **Package**: `{0}` ({1} Bytes)' -f $zipName, $zipBytes.Length),
               ('- **SHA-256**: `{0}`' -f $zipSha)
           ) -join "`n"
           [System.IO.File]::AppendAllText($env:GITHUB_STEP_SUMMARY, $summary + "`n", $utf8NoBom)
-
       - name: Upload ZIP artifact to workflow run
         uses: actions/upload-artifact@v4
         with:
           name: Liner_S_ZX300_Bar-package
           path: ${{ steps.build.outputs.zip_path }}
-
       - name: Publish clean ZIP to GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         shell: powershell
@@ -209,7 +189,6 @@ jobs:
           gh release view "$env:TAG_NAME" --repo "$env:GITHUB_REPOSITORY" *> $null
           $exists = ($LASTEXITCODE -eq 0)
           $ErrorActionPreference = "Stop"
-
           if ($exists) {
               Write-Host "Release $env:TAG_NAME already exists; attaching clean ZIP..." -ForegroundColor Cyan
               gh release upload "$env:TAG_NAME" "$env:ZIP_PATH" --clobber --repo "$env:GITHUB_REPOSITORY"
