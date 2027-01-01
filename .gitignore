@@ -1,18 +1,21 @@
-# Device stock binary backups & temp workspace (DO NOT COMMIT)
+# Device stock binary backups, screenshots & temp workspace (DO NOT COMMIT)
 backup/
 work_tmp/
+screenshots/
 *.pulled
 *.patched
 *.tmp
-
+*.raw
+*.meta
+*.pan
 # Firmware unpacking artifacts
 *.bin
 *.UPG
 *.ext4
 extracted_qml*/
+zx300_qml_dump/
 qml_report*.txt
 sub_icons.txt
-
 # Local Android Platform-Tools binaries
 adb.exe
 AdbWinApi.dll
