@@ -1,5 +1,6 @@
 # Liner_S_ZX300_Bar
 ![Comparison](images/compare.png)
+
 ![Comparison](images/compare2.png)
 
 [English](#english) | [简体中文](#简体中文)
