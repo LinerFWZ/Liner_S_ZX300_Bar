@@ -5,7 +5,6 @@ import "qrc:/parts"
 import "qrc:/components"
 Item {
  id: base
- readonly property bool centerTrack:true
  width: 480
  property real totalPlaybackTime: 0
  property real currentlyPlayingTime: 0
@@ -171,7 +170,7 @@ Item {
  SCmnMonospaceLabel {
   id: slash
   width: 16
-  x: base.centerTrack ? Math.round((base.width - width + (totalPlaybackTimeTextArea.contentWidth || 0) - (totalPlayingTrackNoText.contentWidth || 0)) / 2) : (base.width - width) / 2
+  x: Math.round((base.width - width + (totalPlaybackTimeTextArea.contentWidth || 0) - (totalPlayingTrackNoText.contentWidth || 0)) / 2)
   text: qsTr("/")
   color: viewstyle.textcolor.L3
   font.weight: Font.Normal

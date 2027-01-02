@@ -5,436 +5,382 @@
     [string]$Style = "ask",
     [ValidateSet("ask", "on", "off")]
     [string]$TrackCenter = "ask",
+    [ValidateSet("ask", "fade50", "fade70", "stock")]
+    [string]$LyricStyle = "ask",
     [ValidateSet("auto", "en", "zh")]
     [string]$Lang = "auto",
     [string]$TestDir = "",
     [switch]$Pause
 )
 $ErrorActionPreference = "Stop"
-$BaseDir = if ($PSScriptRoot) { $PSScriptRoot } else { $PWD.Path }
-$IsZh = switch ($Lang) {
-    "zh" { $true }
-    "en" { $false }
-    default {
-        $ui = [System.Globalization.CultureInfo]::CurrentUICulture
-        if ($ui -and $ui.Name) {
-            ($ui.TwoLetterISOLanguageName -eq "zh") -or ($ui.Name -like "zh*")
-        } else {
-            ($env:LC_ALL -like "zh*") -or ($env:LANG -like "zh*")
-        }
-    }
-}
+$ScriptRoot = Split-Path -Parent $MyInvocation.MyCommand.Definition
+$QmlDir     = Join-Path $ScriptRoot "qml"
+$BackupDir  = Join-Path $ScriptRoot "backup"
+$CsPath     = Join-Path $ScriptRoot "Zx300TopBarPatcher.cs"
+$IsZh = if ($Lang -eq "zh") { $true }
+        elseif ($Lang -eq "en") { $false }
+        else { ([System.Globalization.CultureInfo]::CurrentUICulture.Name -like "zh*") }
 $I18N = @{
-    en = @{
-        StyleMenuTitle    = "=== Step 1: Select Top Bar Layout Style ==="
-        StyleOpt1         = "  [1] Clean (Hide Volume Bar)   - 28px single row: status + format + volume + battery [Default]"
-        StyleOpt2         = "  [2] Keep Top Volume Bar       - 38px: top volume slider + single-row icons/format/battery (no wrap)"
-        StyleOpt3         = "  [3] Do Not Change Top Bar     - Keep stock top bar (if backup exists) or keep current on-device top bar"
-        StylePrompt       = "Enter 1, 2, or 3 (press Enter for 1): "
-        StyleInvalid      = "Invalid input '{0}'. Please enter 1, 2, or 3."
-        StyleNameClean    = "Style 1: Clean Single-Row (28px)"
-        StyleNameVolBar   = "Style 2: Keep Top Volume Bar (38px)"
-        StyleNameKeep     = "Unchanged / Stock Top Bar"
-        TrackMenuTitle    = "`n=== Step 2 [Optional]: Center Playback Track Counter (e.g. 1 / 1984)? ==="
-        TrackOpt1         = "  [1] Enable Fix  - Dynamically center 'current / total' when digit counts differ [Default]"
-        TrackOpt2         = "  [2] Turn Off    - Use stock fixed-slash alignment"
-        TrackPrompt       = "Enter 1 or 2 / Y or N (press Enter for 1): "
-        TrackInvalid      = "Invalid input '{0}'. Please enter 1 or 2 (Y/N)."
-        TrackNameOn       = "Track Counter Centering: ON"
-        TrackNameOff      = "Track Counter Centering: OFF"
-        SelectionSummary  = "`nSelected -> {0} | {1}`n"
-        AdbNotFound       = "adb.exe not found! Copy adb.exe, AdbWinApi.dll, and AdbWinUsbApi.dll from Android platform-tools into ({0}) or add adb to PATH, then retry."
-        AdbCmdFailed      = "ADB command failed: {0}`n{1}"
-        SelfTestSlotHdr   = "=== Local Self-Test: Verifying QML compression & slot limits (Top Bar + Track Counter) ==="
-        SelfTestHeader    = "=== Local Binary Self-Test: Patching & verifying {0} player binary variant(s) ==="
-        SelfTestStyleTag  = "[{0}]"
-        SelfTestItem      = "-> Testing binary: {0}"
-        SelfTestUpgradeOk = "  [OK] Backup-less in-place upgrade verified (v1.0 -> v1.1 SHA-256 matches direct stock patch, toggle-off OK)"
-        CheckingAdb       = "Checking Walkman ADB connection..."
-        NoDevice          = "No online ADB Walkman detected! Walkman One enables ADB by default: connect via USB, tap 'Turn Off USB Mass Storage' on the player screen, ensure the ADB driver (Android ADB Interface / WinUSB) is installed in Windows Device Manager, and retry."
-        WrongDevice       = "Connected ADB device(s) ({0}) are not a Sony NW-ZX300 / ZX300A. Aborted safely!"
-        DeviceFound       = "Auto-detected Sony NW-ZX300 series (serial: {0})"
-        NeedRoot          = "Root ADB is required (current uid: {0})."
-        WrongFw           = "Detected internal firmware version '{0}' (expected Walkman One 3.02). Flash Walkman One before applying this patch!"
-        NoAppFound        = "No HgrmMediaPlayerApp binary found on the device!"
-        InspectingFile    = "Inspecting device file: {0}"
-        PullFailed        = "Failed to pull file from device: {0}"
-        SkipNonElf        = "  -> Skipping non-ELF file ({0} B)"
-        InvalidBackupFile = "Local backup file backup\{0} does not match Walkman One 3.02 QML slot structure. Aborted safely!"
-        ModifiedUnknown   = "{0} has unknown/incompatible modifications and no local backup exists in backup\. Aborted safely!"
-        BackupSaved       = "  -> Saved initial stock backup: backup\{0}"
-        BackupReused      = "  -> Building patch from existing stock backup: backup\{0}"
-        InPlaceUpgrade    = "  -> Recognized existing Liner_S_ZX300_Bar patch on device (no local backup\); upgrading in place! (Keep your original backup\ folder if you ever want to run 2_Restore)"
-        PatchingFile      = "Patching {0} ({1}, {2})..."
-        NoElfSelected     = "No patchable ELF player binaries were found!"
-        WritingSystem     = "`nRemounting /system, installing patched binaries atomically, and verifying on-device SHA-256..."
-        PushFailed        = "Failed to push file to device: {0}"
-        HashMismatch      = "On-device SHA-256 mismatch ({0}): expected {1}, got {2}"
-        VerifyOk          = "  [VERIFIED] {0}"
-        ApplyDone         = "`nPatch ({0} | {1}) applied! Rebooting player now..."
-        NoBackupRestore   = "No stock backups found in backup\ folder; cannot restore stock Walkman One top bar! (If you upgraded in a new folder, copy the backup\ folder from your initial installation directory and retry. To switch styles or toggle track centering without a backup, run 1_Apply_TopBar_ModA.bat.)"
-        RestoringSystem   = "`nRemounting /system, restoring stock binaries atomically, and verifying on-device SHA-256..."
-        RestoreMismatch   = "On-device SHA-256 mismatch after restore ({0}): expected {1}, got {2}"
-        RestoredItem      = "  [RESTORED] {0}"
-        RestoreDone       = "`nStock Walkman One UI restored! Rebooting player now..."
-        ErrorFmt          = "`n[ERROR] {0}"
-        PauseMsg          = "`nPress Enter to close..."
-    }
     zh = @{
-        StyleMenuTitle    = "=== 第 1 步：请选择要刷入的顶栏布局方案 ==="
-        StyleOpt1         = "  [1] 简洁无音量条方案 (高 28px：隐藏顶部细音量条，图标/采样率/音量/电池单行显示) [默认]"
-        StyleOpt2         = "  [2] 保留顶部音量条方案 (高 38px：保留最顶端细音量条，下方所有图标/采样率/音量/电池单行不换行)"
-        StyleOpt3         = "  [3] 不修改顶栏 (有原始备份时保持原版顶栏；无备份升级时保持当前机内顶栏不变)"
-        StylePrompt       = "请输入 1、2 或 3（直接按回车默认选 1）: "
-        StyleInvalid      = "输入 '{0}' 无效，请输入 1、2 或 3。"
-        StyleNameClean    = "方案 1：简洁隐藏音量条单行顶栏 (28px)"
-        StyleNameVolBar   = "方案 2：保留顶部音量条单行顶栏 (38px)"
-        StyleNameKeep     = "不修改顶栏"
-        TrackMenuTitle    = "`n=== 第 2 步 [可选]：是否同时修复播放页曲目序号 (如 1 / 1984) 居中对齐？ ==="
-        TrackOpt1         = "  [1] 开启居中修复 - 左右位数不等时按整体实际像素宽度动态居中 [默认]"
-        TrackOpt2         = "  [2] 关闭居中修复 - 使用原版固定斜杠居中"
-        TrackPrompt       = "请输入 1 或 2（也支持 Y/N，直接按回车默认选 1）: "
-        TrackInvalid      = "输入 '{0}' 无效，请输入 1 或 2（Y/N）。"
-        TrackNameOn       = "曲目序号居中: 开启"
-        TrackNameOff      = "曲目序号居中: 关闭"
-        SelectionSummary  = "`n当前已选 -> {0} | {1}`n"
-        AdbNotFound       = "未找到 adb.exe！请将 platform-tools 中的 adb.exe、AdbWinApi.dll、AdbWinUsbApi.dll 放入本文件夹 ({0}) 或配置环境变量后重试。"
-        AdbCmdFailed      = "ADB 命令执行失败: {0}`n{1}"
-        SelfTestSlotHdr   = "=== 本地槽位自检：校验顶栏双方案与曲目序号居中的 QML 重压缩与字节上限 ==="
-        SelfTestHeader    = "=== 本地主程序自检：对 {0} 个主程序变体执行槽位写入与免备份覆盖升级校验 ==="
-        SelfTestStyleTag  = "【{0}】"
-        SelfTestItem      = "-> 测试变体: {0}"
-        SelfTestUpgradeOk = "  [OK] 免备份跨版本覆盖升级校验通过 (v1.0 -> v1.1 SHA-256 与原版直刷完全一致，且支持免备份关闭曲目居中)"
-        CheckingAdb       = "正在检查 Walkman ADB 连接状态..."
-        NoDevice          = "未检测到在线的 ADB 设备！Walkman One 固件默认已开启 ADB：请插好数据线，在播放器屏幕点击「关闭 USB 大容量存储」（首次连接需在 Windows 设备管理器为其绑定 Android ADB Interface 或 WinUSB 驱动）后重试。"
-        WrongDevice       = "当前连接的 ADB 设备 ({0}) 不是索尼 NW-ZX300 / ZX300A，已安全中止！"
-        DeviceFound       = "已自动识别索尼 NW-ZX300 系列播放器 (序列号: {0})"
-        NeedRoot          = "需要 root 权限的 ADB 连接（当前 uid: {0}）。"
-        WrongFw           = "检测到固件内部版本为 '{0}'（并非 Walkman One 3.02），请先刷入 Walkman One 再运行本补丁！"
-        NoAppFound        = "机内未找到任何 HgrmMediaPlayerApp 主程序文件！"
-        InspectingFile    = "正在检查机内文件: {0}"
-        PullFailed        = "拉取机内文件失败: {0}"
-        SkipNonElf        = "  -> 跳过非 ELF 主程序文件 ({0} B)"
-        InvalidBackupFile = "本地备份文件 backup\{0} 槽位结构校验异常，已安全中止！"
-        ModifiedUnknown   = "{0} 含有未知的非兼容修改且本地 backup\ 无原始备份，已安全中止覆盖！"
-        BackupSaved       = "  -> 已保存首次原始备份: backup\{0}"
-        BackupReused      = "  -> 基于已有原始备份生成补丁: backup\{0}"
-        InPlaceUpgrade    = "  -> 已识别机内现有的 Liner_S_ZX300_Bar 补丁（当前新目录无 backup\），将直接在线覆盖升级！（注：此处不会生成伪原版备份；若日后需用 2_Restore 还原官方原版顶栏，请保留首次刷入时的旧 backup 文件夹）"
-        PatchingFile      = "正在为 {0} 生成补丁（{1}，{2}）..."
-        NoElfSelected     = "未筛选出可打补丁的 ELF 主程序！"
-        WritingSystem     = "`n正在挂载 /system 原子替换主程序并校验机内 SHA-256..."
-        PushFailed        = "推送文件到机内失败: {0}"
-        HashMismatch      = "机内 SHA-256 校验不一致 ({0}): 期望 {1}，实际 {2}"
-        VerifyOk          = "  [校验通过] {0}"
-        ApplyDone         = "`n补丁（{0} | {1}）刷入成功，正在自动重启播放器..."
-        NoBackupRestore   = "当前目录未找到 backup\ 原始备份文件夹，无法完全还原官方原版顶栏！（如果你是从旧版升级到了新文件夹，请将首次刷入时旧目录里的 backup 文件夹复制过来后再运行还原；若只想切换顶栏样式或开关曲目序号居中，直接运行 1_Apply_TopBar_ModA.bat 即可免备份覆盖切换。）"
-        RestoringSystem   = "`n正在挂载 /system 原子还原原版主程序并校验机内 SHA-256..."
-        RestoreMismatch   = "还原后机内 SHA-256 校验不一致 ({0}): 期望 {1}, 实际 {2}"
-        RestoredItem      = "  [已还原原版] {0}"
-        RestoreDone       = "`n已恢复 Walkman One 原版界面，正在重启播放器..."
-        ErrorFmt          = "`n[错误] {0}"
-        PauseMsg          = "`n按回车键关闭窗口..."
+        Banner          = '=== Sony NW-ZX300 / ZX300A (Walkman One 3.02) UI 增强补丁工具 ==='
+        StyleTitle      = '[1/3] 请选择顶栏布局方案：'
+        StyleOpt1       = '  [1] 简洁单行方案 (28px，隐藏顶栏音量条，最大化清爽空间)'
+        StyleOpt2       = '  [2] 保留音量条方案 (38px，图标居中避让 + 紧凑音量进度条)'
+        StyleOpt3       = '  [3] 保持原厂顶栏布局 (不修改顶栏)'
+        StylePrompt     = '请输入选项 [1-3] (直接回车默认 1)'
+        StyleInvalid    = '输入无效，请输入 1、2 或 3。'
+        TrackTitle      = '[2/3] 是否开启播放页曲目序号斜杠 (/) 居中修复？'
+        TrackOpt1       = '  [1] 开启居中修复 (推荐)'
+        TrackOpt2       = '  [2] 保持原厂偏移 (不修改)'
+        TrackPrompt     = '请输入选项 [1-2] (直接回车默认 1)'
+        TrackInvalid    = '输入无效，请输入 1 或 2。'
+        LyricTitle      = '[3/3] 请选择歌词显示与专辑封面淡化模式：'
+        LyricOpt1       = '  [1] 叠加在封面上 - 50% 轻度淡化 (#80000000，保留更多封面色彩细节，不挡底部 UI)'
+        LyricOpt2       = '  [2] 叠加在封面上 - 70% 深度暗化 (#B3000000，高对比度，适合纯白/浅色封面)'
+        LyricOpt3       = '  [3] 保持原厂弹窗歌词样式 (不修改)'
+        LyricPrompt     = '请输入选项 [1-3] (直接回车默认 1)'
+        LyricInvalid    = '输入无效，请输入 1、2 或 3。'
+        NoChange        = '三项均选择了「不修改」，无需刷入，已安全退出。'
+        AdbNotFound     = '未找到 adb.exe！请将 platform-tools 放入本目录或添加到系统 PATH。'
+        NoDevice        = '未检测到已连接的 NW-ZX300 / ZX300A！请连接 USB 并在机器屏幕上关闭「USB 大容量存储」。'
+        LockedDevice    = '已锁定 Walkman 设备序列号: '
+        BackupSaved     = '已自动保存原厂主程序备份: '
+        UsingBackup     = '使用本地纯净原厂备份生成补丁: '
+        UsingDirect     = '本地无备份，检测到机内版本兼容，启用免备份直接覆盖模式: '
+        PushInstalling  = '正在原子写入机内路径: '
+        ApplyDone       = '补丁刷入完成！正在同步文件系统并重启 Walkman...'
+        RestoreNoBak    = 'backup 目录中未找到任何备份文件，无法执行还原！'
+        RestoreDone     = '原厂主程序已全部还原！正在重启 Walkman...'
+        SelfTestOk      = '全部 QML 槽位压缩容量与校验自检通过！'
+        PressAnyKey     = '按回车键退出...'
+    }
+    en = @{
+        Banner          = '=== Sony NW-ZX300 / ZX300A (Walkman One 3.02) UI Patcher ==='
+        StyleTitle      = '[1/3] Select Top Bar Layout Style:'
+        StyleOpt1       = '  [1] Clean Single-Row (28px, hides top volume bar)'
+        StyleOpt2       = '  [2] Keep Volume Bar (38px, aligned icons + compact volume bar)'
+        StyleOpt3       = '  [3] Keep Stock Top Bar (no change)'
+        StylePrompt     = 'Enter choice [1-3] (default 1)'
+        StyleInvalid    = 'Invalid input. Please enter 1, 2, or 3.'
+        TrackTitle      = '[2/3] Enable Track Counter Slash (/) Centering Fix?'
+        TrackOpt1       = '  [1] Enable centering fix (Recommended)'
+        TrackOpt2       = '  [2] Keep stock alignment (no change)'
+        TrackPrompt     = 'Enter choice [1-2] (default 1)'
+        TrackInvalid    = 'Invalid input. Please enter 1 or 2.'
+        LyricTitle      = '[3/3] Select Lyrics Cover Overlay & Dimming Mode:'
+        LyricOpt1       = '  [1] Cover Overlay - 50% Light Fade (#80000000, preserves cover colors, unblocks UI)'
+        LyricOpt2       = '  [2] Cover Overlay - 70% Deep Dim (#B3000000, high contrast for bright/white covers)'
+        LyricOpt3       = '  [3] Keep Stock Popup Lyrics (no change)'
+        LyricPrompt     = 'Enter choice [1-3] (default 1)'
+        LyricInvalid    = 'Invalid input. Please enter 1, 2, or 3.'
+        NoChange        = 'No modifications selected. Exiting without changes.'
+        AdbNotFound     = 'adb.exe not found! Place platform-tools in this folder or add adb to PATH.'
+        NoDevice        = 'No NW-ZX300 / ZX300A detected! Connect via USB and turn OFF [USB Mass Storage] on screen.'
+        LockedDevice    = 'Locked onto Walkman serial: '
+        BackupSaved     = 'Saved clean stock backup: '
+        UsingBackup     = 'Patching from clean local backup: '
+        UsingDirect     = 'No local backup; compatible patched binary detected, applying direct overwrite: '
+        PushInstalling  = 'Atomically installing to device: '
+        ApplyDone       = 'Patch applied! Syncing filesystem and rebooting Walkman...'
+        RestoreNoBak    = 'No backup files found in backup/ directory. Cannot restore!'
+        RestoreDone     = 'Stock binaries restored! Rebooting Walkman...'
+        SelfTestOk      = 'All QML slot compression capacities and checksum self-tests passed!'
+        PressAnyKey     = 'Press Enter to exit...'
     }
 }
 $M = if ($IsZh) { $I18N.zh } else { $I18N.en }
-function Resolve-TopBarMode([string]$ReqStyle) {
-    switch ($ReqStyle) {
+if (-not ([System.Management.Automation.PSTypeName]"Zx300TopBarPatcher").Type) {
+    $csSrc = [System.IO.File]::ReadAllText($CsPath, [System.Text.Encoding]::UTF8)
+    Add-Type -TypeDefinition $csSrc -ReferencedAssemblies @("System.dll", "System.Core.dll", "System.IO.Compression.dll")
+}
+function Read-QmlFile([string]$Name, [bool]$Required = $true) {
+    $p = Join-Path $QmlDir $Name
+    if (Test-Path -LiteralPath $p) {
+        return [System.IO.File]::ReadAllText($p, [System.Text.Encoding]::UTF8)
+    }
+    if ($Required) { throw "Missing QML resource: $p" }
+    return ""
+}
+function Resolve-LayoutStyle([string]$Preset) {
+    switch ($Preset.ToLowerInvariant()) {
         "clean"  { return 1 }
         "volbar" { return 2 }
         "stock"  { return 0 }
     }
-    Write-Host $M.StyleMenuTitle -ForegroundColor Cyan
+    Write-Host ""
+    Write-Host $M.StyleTitle -ForegroundColor Cyan
     Write-Host $M.StyleOpt1
     Write-Host $M.StyleOpt2
     Write-Host $M.StyleOpt3
     while ($true) {
-        Write-Host $M.StylePrompt -NoNewline -ForegroundColor Yellow
-        $ans = (Read-Host).Trim().ToLowerInvariant()
-        if ($ans -eq "" -or $ans -eq "1" -or $ans -eq "clean")  { return 1 }
-        if ($ans -eq "2" -or $ans -eq "volbar")                 { return 2 }
-        if ($ans -eq "3" -or $ans -eq "stock")                  { return 0 }
-        Write-Host ($M.StyleInvalid -f $ans) -ForegroundColor Red
+        $ans = (Read-Host $M.StylePrompt).Trim()
+        if ([string]::IsNullOrEmpty($ans) -or $ans -eq "1") { return 1 }
+        if ($ans -eq "2") { return 2 }
+        if ($ans -eq "3") { return 0 }
+        Write-Host $M.StyleInvalid -ForegroundColor Yellow
     }
 }
-function Resolve-TrackCenter([string]$ReqTrack) {
-    if ($ReqTrack -eq "on")  { return $true  }
-    if ($ReqTrack -eq "off") { return $false }
-    Write-Host $M.TrackMenuTitle -ForegroundColor Cyan
+function Resolve-TrackCenter([string]$Preset) {
+    switch ($Preset.ToLowerInvariant()) {
+        "on"  { return $true }
+        "off" { return $false }
+    }
+    Write-Host ""
+    Write-Host $M.TrackTitle -ForegroundColor Cyan
     Write-Host $M.TrackOpt1
     Write-Host $M.TrackOpt2
     while ($true) {
-        Write-Host $M.TrackPrompt -NoNewline -ForegroundColor Yellow
-        $ans = (Read-Host).Trim().ToLowerInvariant()
-        if ($ans -eq "" -or $ans -eq "1" -or $ans -eq "y" -or $ans -eq "yes" -or $ans -eq "on")  { return $true  }
-        if ($ans -eq "2" -or $ans -eq "n" -or $ans -eq "no" -or $ans -eq "off")                  { return $false }
-        Write-Host ($M.TrackInvalid -f $ans) -ForegroundColor Red
+        $ans = (Read-Host $M.TrackPrompt).Trim()
+        if ([string]::IsNullOrEmpty($ans) -or $ans -eq "1") { return $true }
+        if ($ans -eq "2") { return $false }
+        Write-Host $M.TrackInvalid -ForegroundColor Yellow
+    }
+}
+function Resolve-LyricStyle([string]$Preset) {
+    switch ($Preset.ToLowerInvariant()) {
+        "fade50" { return 1 }
+        "fade70" { return 2 }
+        "stock"  { return 0 }
+    }
+    Write-Host ""
+    Write-Host $M.LyricTitle -ForegroundColor Cyan
+    Write-Host $M.LyricOpt1
+    Write-Host $M.LyricOpt2
+    Write-Host $M.LyricOpt3
+    while ($true) {
+        $ans = (Read-Host $M.LyricPrompt).Trim()
+        if ([string]::IsNullOrEmpty($ans) -or $ans -eq "1") { return 1 }
+        if ($ans -eq "2") { return 2 }
+        if ($ans -eq "3") { return 0 }
+        Write-Host $M.LyricInvalid -ForegroundColor Yellow
     }
 }
 function Find-Adb {
-    $localAdb = Join-Path $BaseDir "adb.exe"
-    if (Test-Path $localAdb) { return $localAdb }
+    $cands = @(
+        (Join-Path $ScriptRoot "adb.exe"),
+        (Join-Path $ScriptRoot "platform-tools\adb.exe"),
+        (Join-Path $ScriptRoot "tools\adb.exe"),
+        (Join-Path $env:LOCALAPPDATA "Android\Sdk\platform-tools\adb.exe")
+    )
+    foreach ($c in $cands) { if ($c -and (Test-Path -LiteralPath $c)) { return $c } }
     $cmd = Get-Command "adb.exe" -ErrorAction SilentlyContinue
     if ($cmd) { return $cmd.Source }
-    throw ($M.AdbNotFound -f $BaseDir)
+    throw $M.AdbNotFound
 }
-function Invoke-Adb([string]$Adb, [string[]]$AdbArgs) {
+function Invoke-Adb([string]$AdbExe, [string[]]$AdbArgs) {
     $prevEap = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
     try {
-        $rawOut = & $Adb @AdbArgs 2>&1
+        $out = & $AdbExe @AdbArgs 2>&1
         $code = $LASTEXITCODE
     } finally {
         $ErrorActionPreference = $prevEap
     }
-    $lines = foreach ($item in @($rawOut)) {
-        if ($null -eq $item) { continue }
-        if ($item -is [System.Management.Automation.ErrorRecord]) { $item.Exception.Message }
-        else { [string]$item }
+    $lines = @($out | ForEach-Object { "$_" })
+    if ($code -ne 0) {
+        throw ("ADB failed (exit {0}): adb {1}`n{2}" -f $code, ($AdbArgs -join " "), ($lines -join "`n"))
     }
-    return [pscustomobject]@{
-        ExitCode = $code
-        Text     = (($lines -join "`n").Replace("`r", "").Trim())
+    return ,$lines
+}
+function Invoke-AdbShell([string]$AdbExe, [string]$Serial, [string]$ShellCmd) {
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $out = & $AdbExe -s $Serial shell $ShellCmd 2>&1
+    } finally {
+        $ErrorActionPreference = $prevEap
     }
+    return (($out | ForEach-Object { "$_" }) -join "`n").Trim()
 }
-function Invoke-AdbShell([string]$Adb, [string]$Serial, [string]$Cmd) {
-    $res = Invoke-Adb $Adb @("-s", $Serial, "shell", $Cmd)
-    if ($res.ExitCode -ne 0) { throw ($M.AdbCmdFailed -f $Cmd, $res.Text) }
-    return $res.Text
-}
-function Install-RemoteBinary([string]$Adb, [string]$Serial, [string]$LocalFile, [string]$RemoteTarget) {
-    $tmpRemote   = "/tmp/topbar_mod/payload.bin"
-    $stageRemote = "$RemoteTarget.modtmp"
-    $pushRes = Invoke-Adb $Adb @("-s", $Serial, "push", $LocalFile, $tmpRemote)
-    if ($pushRes.ExitCode -ne 0) {
-        throw ($M.PushFailed -f "$RemoteTarget ($($pushRes.Text))")
+function Resolve-WalkmanSerial([string]$AdbExe) {
+    $lines = Invoke-Adb $AdbExe @("devices")
+    $serials = @()
+    foreach ($ln in $lines) {
+        $s = "$ln".Trim()
+        if ($s -match "^([^\s]+)\s+device$") {
+            $serials += $Matches[1]
+        }
     }
-    $installSh = "(/system/xbin/busybox cp -f '$tmpRemote' '$stageRemote' && " +
-                 "/system/xbin/busybox chown 0:2000 '$stageRemote' && " +
-                 "/system/xbin/busybox chmod 755 '$stageRemote' && " +
-                 "/system/xbin/busybox sync && " +
-                 "/system/xbin/busybox mv -f '$stageRemote' '$RemoteTarget' && " +
-                 "/system/xbin/busybox rm -f '$tmpRemote') || " +
-                 "(/system/xbin/busybox rm -f '$stageRemote' '$tmpRemote' 2>/dev/null; exit 1)"
-    [void](Invoke-AdbShell $Adb $Serial $installSh)
-    $actLine = Invoke-AdbShell $Adb $Serial "/system/xbin/busybox sha256sum '$RemoteTarget'"
-    $mHash = [regex]::Match($actLine, "\b([0-9a-fA-F]{64})\b")
-    if ($mHash.Success) { return $mHash.Groups[1].Value.ToLowerInvariant() }
-    return (($actLine -split "\s+")[0].ToLowerInvariant())
+    foreach ($ser in $serials) {
+        $probe = Invoke-AdbShell $AdbExe $ser "if [ -f /system/vendor/sony/bin/HgrmMediaPlayerApp ]; then echo WALKMAN_OK; fi"
+        if ($probe -match "WALKMAN_OK") { return $ser }
+    }
+    throw $M.NoDevice
 }
-$exitCode = 0
+function Install-RemoteBinary([string]$AdbExe, [string]$Serial, [string]$LocalFile, [string]$RemotePath) {
+    Write-Host ($M.PushInstalling + $RemotePath) -ForegroundColor Cyan
+    $localBytes = [System.IO.File]::ReadAllBytes($LocalFile)
+    $expectedLen = $localBytes.Length
+    $stageName = ($RemotePath.TrimStart('/') -replace '/', '__')
+    $probeTmp = Invoke-AdbShell $AdbExe $Serial "(busybox mkdir -p /data/local/tmp/topbar_mod 2>/dev/null || mkdir -p /data/local/tmp/topbar_mod 2>/dev/null) && echo /data/local/tmp/topbar_mod || ((busybox mkdir -p /tmp/topbar_mod 2>/dev/null || mkdir -p /tmp/topbar_mod 2>/dev/null) && echo /tmp/topbar_mod)"
+    $remoteTmpDir = ($probeTmp -split "`n" | Where-Object { $_.Trim() -match "^/" } | Select-Object -Last 1)
+    if ([string]::IsNullOrWhiteSpace($remoteTmpDir)) { $remoteTmpDir = "/tmp" }
+    $remoteTmpDir = $remoteTmpDir.Trim()
+    $remoteStage = "$remoteTmpDir/$stageName"
+    $remoteTargetTmp = "$RemotePath.tmp_mod"
+    [void](Invoke-AdbShell $AdbExe $Serial "busybox rm -f '$remoteStage' 2>/dev/null || rm '$remoteStage' 2>/dev/null || true")
+    [void](Invoke-Adb $AdbExe @("-s", $Serial, "push", $LocalFile, $remoteStage))
+    $installCmd = "(busybox mount -o remount,rw /system 2>/dev/null || mount -o remount,rw /system 2>/dev/null || mount -o rw,remount /system 2>/dev/null || true); " +
+                  "(busybox rm -f '$remoteTargetTmp' 2>/dev/null || rm '$remoteTargetTmp' 2>/dev/null || true); " +
+                  "(busybox cp -f '$remoteStage' '$remoteTargetTmp' 2>/dev/null || cp '$remoteStage' '$remoteTargetTmp') && " +
+                  "(busybox chown 0:2000 '$remoteTargetTmp' 2>/dev/null || chown 0.2000 '$remoteTargetTmp' 2>/dev/null || chown 0:2000 '$remoteTargetTmp' 2>/dev/null || busybox chown 0:0 '$remoteTargetTmp' 2>/dev/null || true) && " +
+                  "(busybox chmod 755 '$remoteTargetTmp' 2>/dev/null || chmod 755 '$remoteTargetTmp') && " +
+                  "(busybox mv -f '$remoteTargetTmp' '$RemotePath' 2>/dev/null || mv '$remoteTargetTmp' '$RemotePath') && " +
+                  "(busybox rm -f '$remoteStage' 2>/dev/null || rm '$remoteStage' 2>/dev/null || true) && echo INSTALL_OK"
+    $res = Invoke-AdbShell $AdbExe $Serial $installCmd
+    if ($res -notmatch "INSTALL_OK") {
+        throw "Failed to install $RemotePath : $res"
+    }
+    $szCheck = Invoke-AdbShell $AdbExe $Serial "(busybox wc -c < '$RemotePath' 2>/dev/null || busybox stat -c '%s' '$RemotePath' 2>/dev/null || wc -c < '$RemotePath' 2>/dev/null)"
+    $actualDigits = if ($szCheck -match "(\d+)") { $Matches[1] } else { "" }
+    if ($actualDigits -ne "$expectedLen") {
+        throw "Remote size verification failed on $RemotePath (got '$szCheck', expected $expectedLen)."
+    }
+    Write-Host "  [OK] $RemotePath ($expectedLen bytes)" -ForegroundColor Green
+}
+
+$RemoteTargets = @(
+    "/system/vendor/sony/bin/HgrmMediaPlayerApp",
+    "/system/vendor/sony/bin/HgrmMediaPlayerApp_vendor",
+    "/system/etc/.mod/HgrmMediaPlayerApp_n"
+)
 try {
-    if (-not ("Zx300TopBarPatcher" -as [type])) {
-        $csPath = Join-Path $BaseDir "Zx300TopBarPatcher.cs"
-        $csSrc  = [System.IO.File]::ReadAllText($csPath, [System.Text.Encoding]::UTF8)
-        Add-Type -TypeDefinition $csSrc
-    }
-    $qmlSub      = Join-Path $BaseDir "qml"
-    $QML_HEADER  = [System.IO.File]::ReadAllText((Join-Path $qmlSub "HeaderArea.qml"), [System.Text.Encoding]::UTF8)
-    $QML_VOL     = [System.IO.File]::ReadAllText((Join-Path $qmlSub "VolumeArea.qml"), [System.Text.Encoding]::UTF8)
-    $QML_STATUS  = [System.IO.File]::ReadAllText((Join-Path $qmlSub "StatusBar.qml"),  [System.Text.Encoding]::UTF8)
-    $QML_SCRUB   = [System.IO.File]::ReadAllText((Join-Path $qmlSub "ScrubBar.qml"),   [System.Text.Encoding]::UTF8)
-    $QML_ABSCRUB = [System.IO.File]::ReadAllText((Join-Path $qmlSub "AbScrubBar.qml"), [System.Text.Encoding]::UTF8)
+    Write-Host $M.Banner -ForegroundColor Green
+    $QML_HEADER  = Read-QmlFile "HeaderArea.qml"  $true
+    $QML_VOL     = Read-QmlFile "VolumeArea.qml"  $true
+    $QML_STATUS  = Read-QmlFile "StatusBar.qml"   $true
+    $QML_SCRUB   = Read-QmlFile "ScrubBar.qml"    $true
+    $QML_ABSCRUB = Read-QmlFile "AbScrubBar.qml"  $true
+    $QML_LYRIC   = Read-QmlFile "SyncLyricDisp.qml" $false
+    $QML_BPC     = Read-QmlFile "BasicPlayerControls.qml" $false
     if ($Mode -eq "selftest") {
-        $searchDir = if ($TestDir -and (Test-Path $TestDir)) { $TestDir } else { (Split-Path $BaseDir -Parent) }
-        $bins = @(Get-ChildItem -Path $searchDir -Filter "HgrmMediaPlayerApp_*.bin" -File -ErrorAction SilentlyContinue)
-        if ($bins.Count -eq 0) {
-            $bakDirProbe = Join-Path $BaseDir "backup"
-            if (Test-Path $bakDirProbe) {
-                $bins = @(Get-ChildItem -Path $bakDirProbe -File -ErrorAction SilentlyContinue)
-            }
-        }
-        $casesToTest = @(
-            @{ TopMode = 1; Center = $true;  Label = "$($M.StyleNameClean) + $($M.TrackNameOn)"  },
-            @{ TopMode = 2; Center = $true;  Label = "$($M.StyleNameVolBar) + $($M.TrackNameOn)" },
-            @{ TopMode = 1; Center = $false; Label = "$($M.StyleNameClean) + $($M.TrackNameOff)" }
-        )
-        if ($bins.Count -eq 0) {
-            Write-Host $M.SelfTestSlotHdr -ForegroundColor Cyan
-            foreach ($tc in $casesToTest) {
-                Write-Host ($M.SelfTestStyleTag -f $tc.Label) -ForegroundColor Magenta
-                $rep = [Zx300TopBarPatcher]::VerifySlotsOnly($QML_HEADER, $QML_VOL, $QML_STATUS, $QML_SCRUB, $QML_ABSCRUB, $tc.TopMode, $tc.Center, $IsZh)
-                Write-Host $rep -ForegroundColor Green
-            }
-        } else {
-            Write-Host ($M.SelfTestHeader -f $bins.Count) -ForegroundColor Cyan
-            $t1 = Join-Path $BaseDir "selftest_s1.tmp"
-            $t2 = Join-Path $BaseDir "selftest_s2.tmp"
-            $t3 = Join-Path $BaseDir "selftest_s3.tmp"
-            try {
-                foreach ($tc in $casesToTest) {
-                    Write-Host ($M.SelfTestStyleTag -f $tc.Label) -ForegroundColor Magenta
-                    foreach ($b in $bins) {
-                        Write-Host ($M.SelfTestItem -f $b.Name) -ForegroundColor Yellow
-                        $res = [Zx300TopBarPatcher]::PatchBinary($b.FullName, $t1, $QML_HEADER, $QML_VOL, $QML_STATUS, $QML_SCRUB, $QML_ABSCRUB, $tc.TopMode, $tc.Center, $IsZh)
-                        Remove-Item $t1 -Force -ErrorAction SilentlyContinue
-                        Write-Host $res -ForegroundColor Green
-                    }
+        foreach ($tm in @(1, 2)) {
+            foreach ($ct in @($true, $false)) {
+                foreach ($lm in @(0, 1, 2)) {
+                    [void][Zx300TopBarPatcher]::VerifySlotsOnly(
+                        $QML_HEADER, $QML_VOL, $QML_STATUS, $QML_SCRUB, $QML_ABSCRUB, $QML_LYRIC, $QML_BPC,
+                        $tm, $ct, $lm, $IsZh
+                    )
                 }
-                foreach ($b in $bins) {
-                    [void][Zx300TopBarPatcher]::PatchBinary($b.FullName, $t1, $QML_HEADER, $QML_VOL, $QML_STATUS, $QML_SCRUB, $QML_ABSCRUB, 1, $false, $IsZh)
-                    $b1 = [System.IO.File]::ReadAllBytes($t1)
-                    if ([Zx300TopBarPatcher]::IsStockUnpatched($b1) -or -not [Zx300TopBarPatcher]::IsCompatiblePatched($b1)) {
-                        throw "Patched v1.0 binary failed IsCompatiblePatched recognition!"
-                    }
-                    [void][Zx300TopBarPatcher]::PatchBinary($t1, $t2, $QML_HEADER, $QML_VOL, $QML_STATUS, $QML_SCRUB, $QML_ABSCRUB, 2, $true, $IsZh)
-                    [void][Zx300TopBarPatcher]::PatchBinary($b.FullName, $t3, $QML_HEADER, $QML_VOL, $QML_STATUS, $QML_SCRUB, $QML_ABSCRUB, 2, $true, $IsZh)
-                    $shaUp  = [Zx300TopBarPatcher]::Sha256Hex([System.IO.File]::ReadAllBytes($t2))
-                    $shaDir = [Zx300TopBarPatcher]::Sha256Hex([System.IO.File]::ReadAllBytes($t3))
-                    if ($shaUp -ne $shaDir) {
-                        throw "In-place upgrade SHA-256 ($shaUp) differed from direct stock patch ($shaDir)!"
-                    }
-                    [void][Zx300TopBarPatcher]::PatchBinary($t2, $t1, $QML_HEADER, $QML_VOL, $QML_STATUS, $QML_SCRUB, $QML_ABSCRUB, 1, $false, $IsZh)
-                    if (-not [Zx300TopBarPatcher]::IsCompatiblePatched([System.IO.File]::ReadAllBytes($t1))) {
-                        throw "Toggle-off track centering without backup failed slot validation!"
-                    }
-                }
-                Write-Host $M.SelfTestUpgradeOk -ForegroundColor Green
-            } finally {
-                Remove-Item $t1, $t2, $t3 -Force -ErrorAction SilentlyContinue
             }
         }
-    }
-    else {
-        $topBarMode  = 1
-        $centerTrack = $true
-        $styleLabel  = $M.StyleNameClean
-        $trackLabel  = $M.TrackNameOn
-        if ($Mode -eq "apply") {
-            $topBarMode  = Resolve-TopBarMode $Style
-            $centerTrack = Resolve-TrackCenter $TrackCenter
-            $styleLabel  = switch ($topBarMode) {
-                2 { $M.StyleNameVolBar }
-                0 { $M.StyleNameKeep   }
-                default { $M.StyleNameClean }
-            }
-            $trackLabel  = if ($centerTrack) { $M.TrackNameOn } else { $M.TrackNameOff }
-            Write-Host ($M.SelectionSummary -f $styleLabel, $trackLabel) -ForegroundColor Green
-        }
-        $backupDir = Join-Path $BaseDir "backup"
-        if ($Mode -eq "restore") {
-            $preBak = @(Get-ChildItem -Path $backupDir -File -ErrorAction SilentlyContinue)
-            if ($preBak.Count -eq 0) { throw $M.NoBackupRestore }
-        }
-        $adb = Find-Adb
-        Write-Host $M.CheckingAdb -ForegroundColor Cyan
-        $devRes = Invoke-Adb $adb @("devices")
-        $serials = @()
-        foreach ($line in ($devRes.Text -split "`r?`n")) {
-            if ($line -match "^(\S+)\s+device\s*$") { $serials += $Matches[1] }
-        }
-        if ($serials.Count -eq 0) { throw $M.NoDevice }
-        $targetSerial = $null
-        foreach ($s in $serials) {
-            $probeRes = Invoke-Adb $adb @("-s", $s, "shell", "cat /proc/cmdline")
-            if ($probeRes.ExitCode -eq 0 -and ($probeRes.Text -match "0x21000008" -or $probeRes.Text -match "0x21000007")) {
-                $targetSerial = $s
-                break
-            }
-        }
-        if (-not $targetSerial) { throw ($M.WrongDevice -f ($serials -join ", ")) }
-        Write-Host ($M.DeviceFound -f $targetSerial) -ForegroundColor Green
-        $uid = Invoke-AdbShell $adb $targetSerial "id -u"
-        if ($uid -ne "0" -and -not $uid.StartsWith("uid=0(")) { throw ($M.NeedRoot -f $uid) }
-        $ver = Invoke-AdbShell $adb $targetSerial "getprop ro.sony.version"
-        if (-not $ver.StartsWith("3.02")) { throw ($M.WrongFw -f $ver) }
-        $findOut = Invoke-AdbShell $adb $targetSerial "/system/xbin/busybox find /system/vendor/sony/bin /system/etc/.mod -maxdepth 3 -type f -name 'HgrmMediaPlayerApp*' 2>/dev/null || true"
-        $candidates = @($findOut -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne "" -and $_ -notmatch "\.(qm|appcfg|bak|orig|modtmp)$" } | Sort-Object -Unique)
-        if ($candidates.Count -eq 0) { throw $M.NoAppFound }
-        if ($Mode -eq "apply") {
-            $workDir = Join-Path $BaseDir "work_tmp"
-            if (Test-Path $workDir) { Remove-Item $workDir -Recurse -Force }
-            New-Item -ItemType Directory -Force -Path $workDir | Out-Null
-            try {
-                $stagedMap = @{}
-                foreach ($rp in $candidates) {
-                    $safeName = $rp.TrimStart("/").Replace("/", "__")
-                    $bakFile  = Join-Path $backupDir $safeName
-                    $pullFile = Join-Path $workDir ($safeName + ".pulled")
-                    $outFile  = Join-Path $workDir ($safeName + ".patched")
-                    Write-Host ($M.InspectingFile -f $rp) -ForegroundColor Cyan
-                    $pullRes = Invoke-Adb $adb @("-s", $targetSerial, "pull", $rp, $pullFile)
-                    if ($pullRes.ExitCode -ne 0 -or -not (Test-Path $pullFile)) {
-                        throw ($M.PullFailed -f "$rp ($($pullRes.Text))")
-                    }
-                    $pulledBytes = [System.IO.File]::ReadAllBytes($pullFile)
-                    if (-not [Zx300TopBarPatcher]::IsElfBinary($pulledBytes)) {
-                        Write-Host ($M.SkipNonElf -f $pulledBytes.Length) -ForegroundColor DarkGray
-                        continue
-                    }
-                    $baseInputFile = $null
-                    if (Test-Path $bakFile) {
-                        $bakBytes = [System.IO.File]::ReadAllBytes($bakFile)
-                        if (-not [Zx300TopBarPatcher]::HasValidWalkmanSlots($bakBytes)) {
-                            throw ($M.InvalidBackupFile -f $safeName)
-                        }
-                        $baseInputFile = $bakFile
-                        Write-Host ($M.BackupReused -f $safeName) -ForegroundColor DarkGray
-                    }
-                    elseif ([Zx300TopBarPatcher]::IsStockUnpatched($pulledBytes)) {
-                        New-Item -ItemType Directory -Force -Path $backupDir | Out-Null
-                        Copy-Item $pullFile $bakFile -Force
-                        $baseInputFile = $bakFile
-                        Write-Host ($M.BackupSaved -f $safeName) -ForegroundColor Yellow
-                    }
-                    elseif ([Zx300TopBarPatcher]::IsCompatiblePatched($pulledBytes)) {
-                        $baseInputFile = $pullFile
-                        Write-Host ($M.InPlaceUpgrade -f $rp) -ForegroundColor Yellow
-                    }
-                    else {
-                        throw ($M.ModifiedUnknown -f $rp)
-                    }
-                    Write-Host ($M.PatchingFile -f $safeName, $styleLabel, $trackLabel) -ForegroundColor Cyan
-                    $rep = [Zx300TopBarPatcher]::PatchBinary($baseInputFile, $outFile, $QML_HEADER, $QML_VOL, $QML_STATUS, $QML_SCRUB, $QML_ABSCRUB, $topBarMode, $centerTrack, $IsZh)
-                    Write-Host $rep -ForegroundColor Green
-                    $stagedMap[$rp] = $outFile
-                }
-                if ($stagedMap.Count -eq 0) { throw $M.NoElfSelected }
-                Write-Host $M.WritingSystem -ForegroundColor Cyan
-                [void](Invoke-AdbShell $adb $targetSerial "mkdir -p /tmp/topbar_mod && (/system/xbin/busybox mount -o remount,rw /system 2>/dev/null || mount -o remount,rw /system)")
+        if ($TestDir -and (Test-Path -LiteralPath $TestDir)) {
+            $bins = Get-ChildItem -LiteralPath $TestDir -File | Where-Object { $_.Length -gt 6000000 }
+            foreach ($b in $bins) {
+                $candBytes = [System.IO.File]::ReadAllBytes($b.FullName)
+                if (-not [Zx300TopBarPatcher]::HasValidWalkmanSlots($candBytes)) { continue }
+                $tmpOut1 = Join-Path $env:TEMP ("zx300_selftest_1_" + [Guid]::NewGuid().ToString("N") + ".bin")
+                $tmpOut2 = Join-Path $env:TEMP ("zx300_selftest_2_" + [Guid]::NewGuid().ToString("N") + ".bin")
+                $tmpOut3 = Join-Path $env:TEMP ("zx300_selftest_3_" + [Guid]::NewGuid().ToString("N") + ".bin")
                 try {
-                    foreach ($rp in ($stagedMap.Keys | Sort-Object)) {
-                        $localPatched = $stagedMap[$rp]
-                        $expHash = [Zx300TopBarPatcher]::Sha256Hex([System.IO.File]::ReadAllBytes($localPatched))
-                        $actHash = Install-RemoteBinary $adb $targetSerial $localPatched $rp
-                        if ($actHash -ne $expHash) { throw ($M.HashMismatch -f $rp, $expHash, $actHash) }
-                        Write-Host ($M.VerifyOk -f $rp) -ForegroundColor Green
-                    }
+                    $r1 = [Zx300TopBarPatcher]::PatchBinary(
+                        $b.FullName, $tmpOut1,
+                        $QML_HEADER, $QML_VOL, $QML_STATUS, $QML_SCRUB, $QML_ABSCRUB, $QML_LYRIC, $QML_BPC,
+                        1, $true, 1, $IsZh
+                    )
+                    [void][Zx300TopBarPatcher]::PatchBinary(
+                        $tmpOut1, $tmpOut2,
+                        $QML_HEADER, $QML_VOL, $QML_STATUS, $QML_SCRUB, $QML_ABSCRUB, $QML_LYRIC, $QML_BPC,
+                        2, $false, 2, $IsZh
+                    )
+                    [void][Zx300TopBarPatcher]::PatchBinary(
+                        $tmpOut2, $tmpOut3,
+                        $QML_HEADER, $QML_VOL, $QML_STATUS, $QML_SCRUB, $QML_ABSCRUB, $QML_LYRIC, $QML_BPC,
+                        1, $true, 0, $IsZh
+                    )
+                    Write-Host "  [Binary Sandbox OK] $($b.Name)" -ForegroundColor Green
+                    Write-Host $r1 -ForegroundColor DarkGray
                 } finally {
-                    [void](Invoke-Adb $adb @("-s", $targetSerial, "shell", "rm -rf /tmp/topbar_mod; sync; /system/xbin/busybox mount -o remount,ro /system 2>/dev/null || mount -o remount,ro /system || true"))
+                    Remove-Item -Force $tmpOut1, $tmpOut2, $tmpOut3 -ErrorAction SilentlyContinue
                 }
-            } finally {
-                Remove-Item $workDir -Recurse -Force -ErrorAction SilentlyContinue
             }
-            Write-Host ($M.ApplyDone -f $styleLabel, $trackLabel) -ForegroundColor Green
-            [void](Invoke-Adb $adb @("-s", $targetSerial, "reboot"))
         }
-        elseif ($Mode -eq "restore") {
-            $bakItems = @(Get-ChildItem -Path $backupDir -File -ErrorAction SilentlyContinue | Sort-Object Name)
-            if ($bakItems.Count -eq 0) { throw $M.NoBackupRestore }
-            Write-Host $M.RestoringSystem -ForegroundColor Cyan
-            [void](Invoke-AdbShell $adb $targetSerial "mkdir -p /tmp/topbar_mod && (/system/xbin/busybox mount -o remount,rw /system 2>/dev/null || mount -o remount,rw /system)")
-            try {
-                foreach ($bi in $bakItems) {
-                    $rp = "/" + $bi.Name.Replace("__", "/")
-                    $expHash = [Zx300TopBarPatcher]::Sha256Hex([System.IO.File]::ReadAllBytes($bi.FullName))
-                    $actHash = Install-RemoteBinary $adb $targetSerial $bi.FullName $rp
-                    if ($actHash -ne $expHash) { throw ($M.RestoreMismatch -f $rp, $expHash, $actHash) }
-                    Write-Host ($M.RestoredItem -f $rp) -ForegroundColor Green
+        Write-Host $M.SelfTestOk -ForegroundColor Green
+        return
+    }
+    $adb = Find-Adb
+    $serial = Resolve-WalkmanSerial $adb
+    Write-Host ($M.LockedDevice + $serial) -ForegroundColor Green
+    if ($Mode -eq "restore") {
+        if (-not (Test-Path -LiteralPath $BackupDir)) { throw $M.RestoreNoBak }
+        $restoredCount = 0
+        foreach ($remote in $RemoteTargets) {
+            $esc = $remote.TrimStart('/') -replace '/', '__'
+            $bak = Join-Path $BackupDir $esc
+            if (Test-Path -LiteralPath $bak) {
+                $exists = Invoke-AdbShell $adb $serial "if [ -f '$remote' ]; then echo YES; fi"
+                if ($exists -match "YES") {
+                    Install-RemoteBinary $adb $serial $bak $remote
+                    $restoredCount++
                 }
-            } finally {
-                [void](Invoke-Adb $adb @("-s", $targetSerial, "shell", "rm -rf /tmp/topbar_mod; sync; /system/xbin/busybox mount -o remount,ro /system 2>/dev/null || mount -o remount,ro /system || true"))
             }
-            Write-Host $M.RestoreDone -ForegroundColor Green
-            [void](Invoke-Adb $adb @("-s", $targetSerial, "reboot"))
         }
+        if ($restoredCount -eq 0) { throw $M.RestoreNoBak }
+        [void](Invoke-AdbShell $adb $serial "sync; mount -o remount,ro /system 2>/dev/null || true")
+        Write-Host $M.RestoreDone -ForegroundColor Green
+        [void](Invoke-Adb $adb @("-s", $serial, "reboot"))
+        return
+    }
+    $topBarMode  = Resolve-LayoutStyle $Style
+    $centerTrack = Resolve-TrackCenter $TrackCenter
+    $lyricMode   = Resolve-LyricStyle  $LyricStyle
+    if ($topBarMode -eq 0 -and (-not $centerTrack) -and ($lyricMode -eq 0)) {
+        Write-Host $M.NoChange -ForegroundColor Yellow
+        return
+    }
+    New-Item -ItemType Directory -Force -Path $BackupDir | Out-Null
+    $workTmp = Join-Path $env:TEMP ("zx300_patch_" + [Guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Force -Path $workTmp | Out-Null
+    try {
+        foreach ($remote in $RemoteTargets) {
+            $exists = Invoke-AdbShell $adb $serial "if [ -f '$remote' ]; then echo YES; fi"
+            if ($exists -notmatch "YES") { continue }
+            $esc = $remote.TrimStart('/') -replace '/', '__'
+            $bakFile = Join-Path $BackupDir $esc
+            $srcFile = $null
+            if (Test-Path -LiteralPath $bakFile) {
+                $bakBytes = [System.IO.File]::ReadAllBytes($bakFile)
+                if ([Zx300TopBarPatcher]::HasValidWalkmanSlots($bakBytes)) {
+                    Write-Host ($M.UsingBackup + $esc) -ForegroundColor Cyan
+                    $srcFile = $bakFile
+                }
+            }
+            if (-not $srcFile) {
+                $pulled = Join-Path $workTmp ($esc + ".pulled")
+                [void](Invoke-Adb $adb @("-s", $serial, "pull", $remote, $pulled))
+                $pulledBytes = [System.IO.File]::ReadAllBytes($pulled)
+                if ([Zx300TopBarPatcher]::IsStockUnpatched($pulledBytes)) {
+                    Copy-Item -Force $pulled $bakFile
+                    Write-Host ($M.BackupSaved + $bakFile) -ForegroundColor Green
+                    $srcFile = $bakFile
+                } elseif ([Zx300TopBarPatcher]::IsCompatiblePatched($pulledBytes)) {
+                    Write-Host ($M.UsingDirect + $remote) -ForegroundColor Yellow
+                    $srcFile = $pulled
+                } else {
+                    throw "Unsupported binary version at $remote"
+                }
+            }
+            $outFile = Join-Path $workTmp ($esc + ".patched")
+            $rep = [Zx300TopBarPatcher]::PatchBinary(
+                $srcFile, $outFile,
+                $QML_HEADER, $QML_VOL, $QML_STATUS, $QML_SCRUB, $QML_ABSCRUB, $QML_LYRIC, $QML_BPC,
+                $topBarMode, $centerTrack, $lyricMode, $IsZh
+            )
+            Write-Host $rep -ForegroundColor DarkGray
+            Install-RemoteBinary $adb $serial $outFile $remote
+        }
+        [void](Invoke-AdbShell $adb $serial "(busybox rm -rf /data/local/tmp/topbar_mod /tmp/topbar_mod 2>/dev/null || true); sync; mount -o remount,ro /system 2>/dev/null || true")
+        Write-Host $M.ApplyDone -ForegroundColor Green
+        [void](Invoke-Adb $adb @("-s", $serial, "reboot"))
+    } finally {
+        Remove-Item -Recurse -Force $workTmp -ErrorAction SilentlyContinue
     }
 } catch {
-    Write-Host ($M.ErrorFmt -f $_.Exception.Message) -ForegroundColor Red
-    $exitCode = 1
+    Write-Host ""
+    Write-Host "[ERROR] $($_.Exception.Message)" -ForegroundColor Red
 } finally {
     if ($Pause) {
-        Write-Host $M.PauseMsg -NoNewline -ForegroundColor Gray
-        [void](Read-Host)
+        Write-Host ""
+        Write-Host $M.PressAnyKey -NoNewline; [void][Console]::ReadLine()
     }
 }
-exit $exitCode

@@ -1,6 +1,10 @@
-*.bat text eol=crlf
-*.ps1 text eol=crlf
-*.cs  text eol=lf
+* text=auto
 *.qml text eol=lf
-*.md  text eol=lf
+*.cs text eol=lf
+*.md text eol=lf
 *.yml text eol=lf
+*.gitignore text eol=lf
+*.gitattributes text eol=lf
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.png binary

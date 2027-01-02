@@ -7,7 +7,6 @@ import "qrc:/components"
 import "qrc:/framework"
 Item {
  id: base
- readonly property bool centerTrack:true
  width: 480
  height: p.labelHeight + p.sliderTopMargin + p.sliderAreaHeight / 2 + scrubBarSlider.grooveHeight / 2
  property real totalPlaybackTime: 0
@@ -180,7 +179,7 @@ Item {
   anchors {
    top: base.top
    horizontalCenter: base.horizontalCenter
-   horizontalCenterOffset: base.centerTrack ? Math.round(((currentlyPlayingTrackNoText.contentWidth || 0) - (totalPlayingTrackNoText.contentWidth || 0)) / 2) : 0
+   horizontalCenterOffset: Math.round(((currentlyPlayingTrackNoText.contentWidth || 0) - (totalPlayingTrackNoText.contentWidth || 0)) / 2)
   }
   SCmnMonospaceLabel {
    anchors.fill: parent
